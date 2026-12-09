@@ -71,6 +71,22 @@ static const void *mtk_find_boot_tag(uintptr_t list, uint32_t tag,
 	return NULL;
 }
 
+/* Read a boot tag made of a single 32-bit value */
+static bool mtk_read_boot_tag_u32(uintptr_t list, uint32_t tag, uint32_t *val)
+{
+	const void *payload;
+	size_t size;
+
+	payload = mtk_find_boot_tag(list, tag, &size);
+	if ((payload == NULL) || (size < sizeof(*val))) {
+		return false;
+	}
+
+	(void)memcpy(val, payload, sizeof(*val));
+
+	return true;
+}
+
 static uint32_t mtk_bl33_spsr(void)
 {
 	unsigned int el = el_implemented(2) != EL_IMPL_NONE ? MODE_EL2 :
@@ -85,6 +101,7 @@ static uint32_t mtk_bl33_spsr(void)
  */
 static int mtk_parse_preloader_handoff(void)
 {
+	struct mt6765_bl33_dt_info dt_info = { 0 };
 	struct mtk_bl_param param;
 	struct mtk_boot_tag_gz_info gz;
 	const void *tag;
@@ -122,14 +139,22 @@ static int mtk_parse_preloader_handoff(void)
 		return -1;
 	}
 
-	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_MEM, &size);
-	if (tag == NULL) {
+	dt_info.mem_tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_MEM,
+					    &dt_info.mem_tag_size);
+	if (dt_info.mem_tag == NULL) {
 		ERROR("No BOOT_TAG_MEM from the preloader\n");
 		return -1;
 	}
 
+	dt_info.has_boot_mode = mtk_read_boot_tag_u32(list,
+						      MTK_BOOT_TAG_BOOT_MODE,
+						      &dt_info.boot_mode);
+	dt_info.has_boot_reason = mtk_read_boot_tag_u32(list,
+							MTK_BOOT_TAG_BOOT_REASON,
+							&dt_info.boot_reason);
+
 	ret = mt6765_bl33_fdt_create((void *)MTK_BL33_FDT_BASE,
-				     MTK_BL33_FDT_SIZE, tag, size);
+				     MTK_BL33_FDT_SIZE, &dt_info);
 	if (ret != 0) {
 		ERROR("Cannot create the BL33 device tree (%d)\n", ret);
 		return -1;

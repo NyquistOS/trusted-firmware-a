@@ -7,6 +7,7 @@
 #ifndef PLAT_PRIVATE_H
 #define PLAT_PRIVATE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -23,7 +24,17 @@ void plat_mtk_disable_scu(u_register_t mpidr);
 
 void mt_timer_init(void);
 
-int mt6765_bl33_fdt_create(void *fdt, size_t size, const void *mem_tag,
-			   size_t mem_tag_size);
+/* What the preloader handed over that is passed on in the BL33 device tree */
+struct mt6765_bl33_dt_info {
+	const void *mem_tag;		/* BOOT_TAG_MEM payload */
+	size_t mem_tag_size;
+	bool has_boot_mode;
+	uint32_t boot_mode;		/* BOOT_TAG_BOOT_MODE */
+	bool has_boot_reason;
+	uint32_t boot_reason;		/* BOOT_TAG_BOOT_REASON */
+};
+
+int mt6765_bl33_fdt_create(void *fdt, size_t size,
+			   const struct mt6765_bl33_dt_info *info);
 
 #endif /* PLAT_PRIVATE_H */

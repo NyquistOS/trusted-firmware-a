@@ -31,6 +31,8 @@ struct mtk_boot_tag_header {
 	uint32_t tag;
 };
 
+#define MTK_BOOT_TAG_BOOT_REASON	U(0x88610001)
+#define MTK_BOOT_TAG_BOOT_MODE		U(0x88610002)
 #define MTK_BOOT_TAG_MEM		U(0x88610005)
 #define MTK_BOOT_TAG_GZ_INFO		U(0x88610023)
 

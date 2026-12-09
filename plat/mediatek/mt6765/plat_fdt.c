@@ -211,18 +211,49 @@ static int add_reserved_memory(void *fdt, const void *tag)
 				       TZRAM_SIZE);
 }
 
-/*
- * Build the device tree handed to BL33 from the preloader's BOOT_TAG_MEM:
- * /memory from the DRAM ranks, /reserved-memory from the mblock reservations
- * and a /psci node.
- */
-int mt6765_bl33_fdt_create(void *fdt, size_t size, const void *mem_tag,
-			   size_t mem_tag_size)
+/* Pass on the preloader's boot mode and boot reason, as raw values */
+static int add_chosen(void *fdt, const struct mt6765_bl33_dt_info *info)
 {
+	int offs;
+
+	if (!info->has_boot_mode && !info->has_boot_reason) {
+		return 0;
+	}
+
+	offs = fdt_add_subnode(fdt, 0, "chosen");
+	if (offs < 0) {
+		return offs;
+	}
+
+	if (info->has_boot_mode &&
+	    (fdt_setprop_u32(fdt, offs, "mediatek,boot-mode",
+			     info->boot_mode) != 0)) {
+		return -1;
+	}
+
+	if (info->has_boot_reason &&
+	    (fdt_setprop_u32(fdt, offs, "mediatek,boot-reason",
+			     info->boot_reason) != 0)) {
+		return -1;
+	}
+
+	return 0;
+}
+
+/*
+ * Build the device tree handed to BL33 from the preloader's boot tags:
+ * /memory from the DRAM ranks, /reserved-memory from the mblock reservations,
+ * /chosen with the boot mode and reason, and a /psci node.
+ */
+int mt6765_bl33_fdt_create(void *fdt, size_t size,
+			   const struct mt6765_bl33_dt_info *info)
+{
+	const void *mem_tag = info->mem_tag;
 	int ret;
 
-	if (mem_tag_size < sizeof(struct mtk_boot_tag_mem)) {
-		ERROR("BOOT_TAG_MEM too short (%zu bytes)\n", mem_tag_size);
+	if (info->mem_tag_size < sizeof(struct mtk_boot_tag_mem)) {
+		ERROR("BOOT_TAG_MEM too short (%zu bytes)\n",
+		      info->mem_tag_size);
 		return -1;
 	}
 
@@ -244,6 +275,9 @@ int mt6765_bl33_fdt_create(void *fdt, size_t size, const void *mem_tag,
 	ret = add_memory(fdt, mem_tag);
 	if (ret == 0) {
 		ret = add_reserved_memory(fdt, mem_tag);
+	}
+	if (ret == 0) {
+		ret = add_chosen(fdt, info);
 	}
 	if (ret == 0) {
 		ret = dt_add_psci_node(fdt);
