@@ -35,6 +35,8 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			drivers/delay_timer/delay_timer.c		\
 			drivers/delay_timer/generic_delay_timer.c	\
 			lib/cpus/aarch64/cortex_a53.S			\
+			${MTK_PLAT}/common/mtk_plat_common.c		\
+			${MTK_PLAT}/common/mtk_sip_svc.c		\
 			${MTK_PLAT}/drivers/pmic_wrap/pmic_wrap_init.c	\
 			${MTK_PLAT_SOC}/aarch64/plat_helpers.S		\
 			${MTK_PLAT_SOC}/aarch64/platform_common.c	\
