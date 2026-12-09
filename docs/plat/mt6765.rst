@@ -145,7 +145,25 @@ Not supported:
   also need the DRAM type dependent firmware selection, the SPM power
   control, wake-up source and PMIC wrapper tables, the SPM SiP calls of the
   vendor Linux driver, and a BL33 that loads the firmware.
-- MediaTek specific SiP calls (DEVAPC, AArch32 kernel boot, ...).
+- The other MediaTek SiP calls made by the vendor Linux kernel of this
+  board. They return ``SMC_UNK``, which every caller tolerates:
+
+  - SPM calls (0xc2000220 - 0xc200022d): suspend and SoC idle parameters,
+    SPM firmware status and interrupt helpers, for the SPM firmware flows
+    above. Without them the vendor SPM driver refuses system suspend and the
+    SoC idle states.
+  - ``VCOREFS_CONTROL`` (0xc2000506): Vcore DVFS through the DVFSRC, which
+    also runs on the SPM firmware. Vcore DVFS stays disabled.
+  - ``EMIMPU_CONTROL`` (0xc200050b): lets the normal world set and clear EMI
+    MPU regions, which would undo the protection of BL31 and of a future
+    Trusted OS. Failures are only logged by the callers.
+  - ``MMC_CONTROL`` (0xc2000273): eMMC inline encryption keys. The MMC
+    driver then does without inline encryption.
+  - Debug and logging calls (``TIME_SYNC``, ``ATF_DEBUG``, ``GIC_DUMP``,
+    ``KERNEL_WDT``, ``IOMMU_SECURE``), and calls that MediaTek's BL31 does
+    not implement (``CCCI_CONTROL``) or only stubs (``CMDQ_CONTROL``).
+- ``SYSTEM_RESET2`` with vendor reset types (used by the vendor kernel on
+  panic to request a memory dump); it falls back to ``SYSTEM_RESET``.
 
 Boot time
 ---------
