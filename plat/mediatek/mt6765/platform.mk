@@ -24,6 +24,7 @@ $(eval $(call add_define,PLAT_XLAT_TABLES_DYNAMIC))
 
 PLAT_INCLUDES	:=	-I${MTK_PLAT}/common/				\
 			-I${MTK_PLAT}/include/				\
+			-I${MTK_PLAT}/drivers/rng/${PLAT}/		\
 			-I${MTK_PLAT_SOC}/drivers/log/			\
 			-I${MTK_PLAT_SOC}/drivers/pmic/			\
 			-I${MTK_PLAT_SOC}/drivers/spmc/			\
@@ -43,6 +44,8 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT}/common/mtk_plat_common.c		\
 			${MTK_PLAT}/common/mtk_sip_svc.c		\
 			${MTK_PLAT}/drivers/pmic_wrap/pmic_wrap_init.c	\
+			${MTK_PLAT}/drivers/rng/rng.c			\
+			${MTK_PLAT}/drivers/rng/${PLAT}/rng_plat.c	\
 			${MTK_PLAT_SOC}/aarch64/plat_helpers.S		\
 			${MTK_PLAT_SOC}/aarch64/platform_common.c	\
 			${MTK_PLAT_SOC}/bl31_plat_setup.c		\
@@ -53,6 +56,7 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/drivers/wdt/rgu.c		\
 			${MTK_PLAT_SOC}/plat_fdt.c			\
 			${MTK_PLAT_SOC}/plat_pm.c			\
+			${MTK_PLAT_SOC}/plat_sip_calls.c		\
 			${MTK_PLAT_SOC}/plat_topology.c
 
 ifeq (${MT6765_CONSOLE},1)
@@ -66,6 +70,9 @@ PROGRAMMABLE_RESET_ADDRESS	:=	1
 COLD_BOOT_SINGLE_CPU		:=	1
 
 SEPARATE_CODE_AND_RODATA	:=	1
+
+# SMCCC TRNG interface, backed by the SoC's TRNG
+TRNG_SUPPORT			:=	1
 
 # Cortex-A53 errata with a CPU or toolchain workaround
 ERRATA_A53_826319	:=	1

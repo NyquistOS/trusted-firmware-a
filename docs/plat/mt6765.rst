@@ -93,6 +93,9 @@ Supported features
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
+- SMCCC ``TRNG`` (``TRNG_SUPPORT=1``) and the MediaTek ``GET_RND`` SiP call
+  (0xc200026a, read by the Linux ``arm,sec-rng`` driver), both backed by the
+  SoC's TRNG.
 
 MCUSYS settings applied at boot, as MediaTek's BL31 does:
 
