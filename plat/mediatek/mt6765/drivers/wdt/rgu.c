@@ -27,6 +27,43 @@ void rgu_disable_sysrst_request(void)
 		      RGU_WDT_REQ_MODE_KEY);
 }
 
+/*
+ * Stop the watchdog for system suspend, recording in a register that keeps
+ * its value across a watchdog reset whether it was running, as MediaTek's
+ * BL31 does: the PCM watchdog takes over while the system sleeps.
+ */
+void rgu_suspend_notify(void)
+{
+	uint32_t mode = mmio_read_32(RGU_WDT_MODE) & ~RGU_WDT_MODE_KEY_MASK;
+
+	if ((mode & RGU_WDT_MODE_ENABLE) != 0U) {
+		mmio_setbits_32(RGU_WDT_NONRST_REG2, RGU_WDT_SUSPEND_DIS);
+	} else {
+		mmio_clrbits_32(RGU_WDT_NONRST_REG2, RGU_WDT_SUSPEND_DIS);
+	}
+
+	mmio_write_32(RGU_WDT_MODE, (mode & ~RGU_WDT_MODE_ENABLE) |
+		      RGU_WDT_MODE_KEY);
+	rgu_wdt_kick();
+}
+
+/* Restart the watchdog if rgu_suspend_notify() stopped it */
+void rgu_resume_notify(void)
+{
+	uint32_t mode;
+
+	if ((mmio_read_32(RGU_WDT_NONRST_REG2) & RGU_WDT_SUSPEND_DIS) == 0U) {
+		return;
+	}
+
+	mmio_clrbits_32(RGU_WDT_NONRST_REG2, RGU_WDT_SUSPEND_DIS);
+
+	mode = mmio_read_32(RGU_WDT_MODE) & ~RGU_WDT_MODE_KEY_MASK;
+	mmio_write_32(RGU_WDT_MODE, mode | RGU_WDT_MODE_ENABLE |
+		      RGU_WDT_MODE_KEY);
+	rgu_wdt_kick();
+}
+
 void __dead2 rgu_sw_reset(void)
 {
 	uint32_t mode;

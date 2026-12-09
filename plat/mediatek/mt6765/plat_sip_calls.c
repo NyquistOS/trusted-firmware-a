@@ -15,6 +15,7 @@
 #include <plat_sip_calls.h>
 #include <rng_plat.h>
 #include <spm.h>
+#include <spm_suspend.h>
 
 static uintptr_t mtk_sip_get_rnd(void *handle, u_register_t magic)
 {
@@ -47,6 +48,19 @@ static uintptr_t mtk_sip_spm_args(void *handle, u_register_t cmd,
 			     (int)x2, spm_fw_index());
 		}
 		break;
+	case SPM_ARGS_PCM_WDT:
+		spm_suspend_pcm_wdt(x2 != 0U, (uint32_t)x3);
+		break;
+	case SPM_ARGS_IRQ_SMC_SET_PENDING:
+		spm_suspend_set_pending_irqs();
+		break;
+	case SPM_ARGS_IRQ_SMC_REG_IRQ:
+		ret = spm_suspend_reg_irq((uint32_t)x2, (uint32_t)x3);
+		break;
+	case SPM_ARGS_IRQ_SMC_SET_WAKEUP_SOURCES:
+	case SPM_ARGS_IRQ_SMC_BACKUP:
+	case SPM_ARGS_IRQ_SMC_RESTORE:
+		break;
 	default:
 		ret = MTK_SIP_E_NOT_SUPPORTED;
 		break;
@@ -77,6 +91,33 @@ uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
 		ret = plat_mtk_cpu_wait_pwr_off((unsigned int)x1);
 		SMC_RET1(handle, (ret == 0) ? MTK_SIP_E_SUCCESS :
 					      MTK_SIP_E_INVALID_PARAM);
+	case MTK_SIP_KERNEL_SPM_SUSPEND_ARGS_AARCH32:
+	case MTK_SIP_KERNEL_SPM_SUSPEND_ARGS_AARCH64:
+		spm_fw_lock();
+		spm_suspend_args((uint32_t)x1, (uint32_t)x2, (uint32_t)x3,
+				 (uint32_t)x4);
+		SMC_RET1(handle, MTK_SIP_E_SUCCESS);
+	case MTK_SIP_KERNEL_SPM_IRQ0_HANDLER_AARCH32:
+	case MTK_SIP_KERNEL_SPM_IRQ0_HANDLER_AARCH64:
+		spm_fw_lock();
+		spm_irq0_handler((uint32_t)x1);
+		SMC_RET1(handle, MTK_SIP_E_SUCCESS);
+	case MTK_SIP_KERNEL_SPM_AP_MDSRC_REQ_AARCH32:
+	case MTK_SIP_KERNEL_SPM_AP_MDSRC_REQ_AARCH64:
+		spm_fw_lock();
+		spm_ap_mdsrc_req(x1 != 0U);
+		SMC_RET1(handle, MTK_SIP_E_SUCCESS);
+	case MTK_SIP_KERNEL_SPM_PWR_CTRL_ARGS_AARCH32:
+	case MTK_SIP_KERNEL_SPM_PWR_CTRL_ARGS_AARCH64:
+		spm_fw_lock();
+		ret = spm_pwr_ctrl_set((unsigned int)x1, (unsigned int)x2,
+				       (uint32_t)x3);
+		SMC_RET1(handle, (u_register_t)(long)ret);
+	case MTK_SIP_KERNEL_SPM_GET_PWR_CTRL_ARGS_AARCH32:
+	case MTK_SIP_KERNEL_SPM_GET_PWR_CTRL_ARGS_AARCH64:
+		spm_fw_lock();
+		SMC_RET1(handle, spm_pwr_ctrl_get((unsigned int)x1,
+						  (unsigned int)x2));
 	case MTK_SIP_KERNEL_SPM_FIRMWARE_STATUS_AARCH32:
 	case MTK_SIP_KERNEL_SPM_FIRMWARE_STATUS_AARCH64:
 		spm_fw_lock();

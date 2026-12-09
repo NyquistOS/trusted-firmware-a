@@ -346,18 +346,22 @@ void spm_output_wake_reason(const struct wake_status *wakesta,
 
 void spm_irq0_handler(uint32_t isr)
 {
+	spm_lock_get();
 	mmio_setbits_32(SPM_IRQ_MASK, ISRM_ALL_EXC_TWAM);
 	mmio_write_32(SPM_IRQ_STA, isr);
 	mmio_write_32(SPM_SWINT_CLR, PCM_SW_INT0);
+	spm_lock_release();
 }
 
 void spm_ap_mdsrc_req(bool enable)
 {
+	spm_lock_get();
 	if (enable) {
 		mmio_setbits_32(AP_MDSRC_REQ, AP_MDSMSRC_REQ);
 	} else {
 		mmio_clrbits_32(AP_MDSRC_REQ, AP_MDSMSRC_REQ);
 	}
+	spm_lock_release();
 }
 
 static int spm_reset_and_init_pcm(void)

@@ -23,6 +23,7 @@ void plat_mtk_enable_scu(u_register_t mpidr);
 void plat_mtk_disable_scu(u_register_t mpidr);
 
 void mt_timer_init(void);
+void mt6765_mcusys_init(void);
 
 int plat_mtk_cluster_pwr_off(unsigned int cluster);
 int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx);

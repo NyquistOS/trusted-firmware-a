@@ -243,9 +243,9 @@ void bl31_plat_arch_setup(void)
 
 /*
  * MCUSYS settings that MediaTek's BL31 applies at boot and that the later
- * stages depend on.
+ * stages depend on. Applied again on resume from system suspend.
  */
-static void mt6765_mcusys_init(void)
+void mt6765_mcusys_init(void)
 {
 	unsigned int i;
 

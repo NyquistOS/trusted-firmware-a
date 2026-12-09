@@ -8,7 +8,9 @@
 
 #include <arch_helpers.h>
 #include <common/debug.h>
+#include <drivers/arm/gic.h>
 #include <lib/psci/psci.h>
+#include <lib/psci/psci_lib.h>
 #include <lib/spinlock.h>
 #include <plat/common/platform.h>
 
@@ -18,6 +20,7 @@
 #include <pmic.h>
 #include <rgu.h>
 #include <spm.h>
+#include <spm_suspend.h>
 
 #define MTK_LOCAL_STATE_RUN	U(0)
 #define MTK_LOCAL_STATE_RET	U(1)
@@ -25,6 +28,13 @@
 
 /* CPU_SUSPEND StateID of CPU standby in MediaTek's device trees */
 #define MTK_PSTATE_ID_STANDBY	U(1)
+
+/*
+ * CPU_SUSPEND StateID of system suspend in MediaTek's device trees, with a
+ * cluster level power down: the vendor Linux SPM driver enters it from the
+ * last CPU on instead of SYSTEM_SUSPEND.
+ */
+#define MTK_PSTATE_ID_SUSPEND	U(5)
 
 /* Time a CPU that was just turned off may take to reach WFI */
 #define CPU_PWR_OFF_TIMEOUT_US	U(10000)
@@ -170,29 +180,160 @@ int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx)
 }
 
 /*
- * Only CPU standby (WFI) is supported, with a StateID of 0 or of 1, the one
- * MediaTek's device trees use for it.
+ * Power down the clusters, other than this CPU's, that still have power but
+ * no CPU on: the SPM firmware expects them off. Called from the last CPU on,
+ * with its data cache off, so without the cluster lock.
+ */
+static void plat_mtk_suspend_other_clusters(unsigned int own_cluster)
+{
+	unsigned int cluster, cpu;
+
+	for (cluster = 0U; cluster < PLATFORM_CLUSTER_COUNT; cluster++) {
+		if ((cluster == own_cluster) ||
+		    !spm_get_cluster_powerstate(cluster)) {
+			continue;
+		}
+
+		for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
+			if (spm_get_cpu_powerstate(cluster, cpu)) {
+				break;
+			}
+		}
+
+		if (cpu == PLATFORM_MAX_CPUS_PER_CLUSTER) {
+			(void)spm_poweroff_cluster(cluster,
+						   CLUSTER_PWR_OFF_TIMEOUT_US);
+		}
+	}
+}
+
+/*
+ * System suspend, from SYSTEM_SUSPEND or from the vendor CPU_SUSPEND state:
+ * the only power down state accepted. The SPM firmware powers down the CPU,
+ * MCUSYS and the infra once this CPU is in WFI, and resets the CPU into
+ * secure_entrypoint on wake-up.
+ */
+static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
+{
+	u_register_t mpidr = read_mpidr();
+	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
+	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
+
+	assert(state->pwr_domain_state[MPIDR_AFFLVL0] == MTK_LOCAL_STATE_OFF);
+
+	mcucfg_init_archstate(cluster, cpu, true);
+	mcucfg_set_bootaddr(cluster, cpu, secure_entrypoint);
+
+	/* The SPM firmware, not the SPMC, powers the CPU down */
+	spm_disable_cpu_auto_off(cluster, cpu);
+
+	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
+		plat_mtk_cci_disable();
+		plat_mtk_disable_scu(mpidr);
+	}
+
+	plat_mtk_suspend_other_clusters(cluster);
+
+	/* The GIC loses its state with MCUSYS */
+	gic_save();
+
+	spm_suspend();
+}
+
+/*
+ * Wait in WFI for the CPU to lose power: from the SPMC after CPU_OFF, from
+ * the SPM firmware in suspend, which never lets the CPU leave WFI without a
+ * reset.
+ */
+static void __dead2 plat_mtk_pwr_domain_pwr_down(
+	const psci_power_state_t *state)
+{
+	dsbsy();
+	for (;;) {
+		wfi();
+	}
+}
+
+static void plat_mtk_pwr_domain_suspend_finish(const psci_power_state_t *state)
+{
+	u_register_t mpidr = read_mpidr();
+
+	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
+		plat_mtk_enable_scu(mpidr);
+		plat_mtk_cci_enable();
+	}
+
+	mt6765_mcusys_init();
+	gic_resume();
+	spm_suspend_finish();
+}
+
+static void plat_mtk_get_sys_suspend_power_state(psci_power_state_t *req_state)
+{
+	unsigned int lvl;
+
+	spm_fw_lock();
+
+	/*
+	 * Without the SPM firmware nothing would wake the system up: leave
+	 * the system level on, for which PSCI denies the request.
+	 */
+	if (spm_fw_status() == SPM_FW_STATUS_NOT_LOADED) {
+		req_state->pwr_domain_state[MPIDR_AFFLVL0] =
+			MTK_LOCAL_STATE_OFF;
+		for (lvl = MPIDR_AFFLVL1; lvl <= PLAT_MAX_PWR_LVL; lvl++) {
+			req_state->pwr_domain_state[lvl] =
+				MTK_LOCAL_STATE_RUN;
+		}
+		return;
+	}
+
+	for (lvl = MPIDR_AFFLVL0; lvl <= PLAT_MAX_PWR_LVL; lvl++) {
+		req_state->pwr_domain_state[lvl] = MTK_LOCAL_STATE_OFF;
+	}
+}
+
+/*
+ * CPU standby (WFI) is supported, with a StateID of 0 or of 1, the one
+ * MediaTek's device trees use for it, and so is the vendor kernel's system
+ * suspend state, once the SPM firmware runs and from the last CPU on.
  *
- * Power down states are not: on this SoC, a CPU or cluster powered down in
- * idle is only powered up again on a wake-up interrupt by the SSPM firmware
- * (MCDI), whose interface is undocumented and also driven by a vendor Linux
- * driver, and the deeper states (SODI, deep idle, suspend) are run by the SPM
- * PCM firmware, which neither the preloader nor BL31 load.
+ * The other power down states are not. On this SoC, a CPU or cluster powered
+ * down in idle is only powered up again on a wake-up interrupt by the SSPM
+ * firmware (MCDI), only driven by a vendor Linux driver that also enters the
+ * SoC idle states (SODI, deep idle) of the SPM firmware.
  */
 static int plat_mtk_validate_power_state(unsigned int power_state,
 					 psci_power_state_t *req_state)
 {
 	unsigned int id = psci_get_pstate_id(power_state);
+	unsigned int lvl = psci_get_pstate_pwrlvl(power_state);
 
 	spm_fw_lock();
 
-	if ((psci_get_pstate_type(power_state) != PSTATE_TYPE_STANDBY) ||
-	    (psci_get_pstate_pwrlvl(power_state) != MPIDR_AFFLVL0) ||
-	    ((id != 0U) && (id != MTK_PSTATE_ID_STANDBY))) {
+	if (psci_get_pstate_type(power_state) == PSTATE_TYPE_STANDBY) {
+		if ((lvl != MPIDR_AFFLVL0) ||
+		    ((id != 0U) && (id != MTK_PSTATE_ID_STANDBY))) {
+			return PSCI_E_INVALID_PARAMS;
+		}
+
+		req_state->pwr_domain_state[MPIDR_AFFLVL0] =
+			MTK_LOCAL_STATE_RET;
+
+		return PSCI_E_SUCCESS;
+	}
+
+	if ((lvl != MPIDR_AFFLVL1) || (id != MTK_PSTATE_ID_SUSPEND) ||
+	    (spm_fw_status() == SPM_FW_STATUS_NOT_LOADED)) {
 		return PSCI_E_INVALID_PARAMS;
 	}
 
-	req_state->pwr_domain_state[MPIDR_AFFLVL0] = MTK_LOCAL_STATE_RET;
+	if (!psci_is_last_on_cpu_safe(plat_my_core_pos())) {
+		return PSCI_E_DENIED;
+	}
+
+	req_state->pwr_domain_state[MPIDR_AFFLVL0] = MTK_LOCAL_STATE_OFF;
+	req_state->pwr_domain_state[MPIDR_AFFLVL1] = MTK_LOCAL_STATE_OFF;
 
 	return PSCI_E_SUCCESS;
 }
@@ -216,6 +357,10 @@ static const plat_psci_ops_t plat_mtk_psci_ops = {
 	.pwr_domain_on			= plat_mtk_pwr_domain_on,
 	.pwr_domain_on_finish		= plat_mtk_pwr_domain_on_finish,
 	.pwr_domain_off			= plat_mtk_pwr_domain_off,
+	.pwr_domain_suspend		= plat_mtk_pwr_domain_suspend,
+	.pwr_domain_pwr_down		= plat_mtk_pwr_domain_pwr_down,
+	.pwr_domain_suspend_finish	= plat_mtk_pwr_domain_suspend_finish,
+	.get_sys_suspend_power_state	= plat_mtk_get_sys_suspend_power_state,
 	.validate_power_state		= plat_mtk_validate_power_state,
 	.system_off			= plat_mtk_system_off,
 	.system_reset			= plat_mtk_system_reset,

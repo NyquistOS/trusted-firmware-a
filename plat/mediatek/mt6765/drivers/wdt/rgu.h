@@ -21,6 +21,8 @@
 #define RGU_WDT_SYSDBG_DEG_EN2		(RGU_BASE + U(0x8c))
 
 #define RGU_WDT_MODE_KEY		U(0x22000000)
+#define RGU_WDT_MODE_KEY_MASK		U(0xff000000)
+#define RGU_WDT_MODE_ENABLE		BIT_32(0)
 #define RGU_WDT_MODE_EXTEN		BIT_32(2)
 #define RGU_WDT_MODE_IRQ		BIT_32(3)
 #define RGU_WDT_MODE_AUTO_RESTART	BIT_32(4)
@@ -35,9 +37,12 @@
 
 #define RGU_WDT_REBOOT_MODE_MASK	U(0xf)
 #define RGU_WDT_BYPASS_PWR_KEY		BIT_32(13)
+#define RGU_WDT_SUSPEND_DIS		BIT_32(14)
 
 void rgu_wdt_kick(void);
 void rgu_disable_sysrst_request(void);
+void rgu_suspend_notify(void);
+void rgu_resume_notify(void);
 void __dead2 rgu_sw_reset(void);
 
 #endif /* RGU_H */

@@ -9,7 +9,7 @@
 
 #include <lib/utils_def.h>
 
-#define MTK_PLAT_SIP_NUM_CALLS		U(10)
+#define MTK_PLAT_SIP_NUM_CALLS		U(20)
 
 /*
  * CPU hotplug, made by the vendor Linux CPU hotplug driver from a surviving
@@ -36,6 +36,27 @@
 #define MTK_SIP_GET_RND_MAGIC		U(0x74726e67)	/* "trng" */
 
 /*
+ * Vendor Linux SPM driver, for system suspend:
+ * - SUSPEND_ARGS: x1 PCM flags, x2 PCM flags 1, x3 PCM timer (32 kHz ticks,
+ *   0 for none), x4 resources to keep on;
+ * - IRQ0_HANDLER: x1 SPM interrupt status to acknowledge;
+ * - AP_MDSRC_REQ: x1 1 to request the modem source clock for the AP, 0 to
+ *   release it;
+ * - PWR_CTRL_ARGS: x1 scenario (0: suspend), x2 field index, x3 value;
+ * - GET_PWR_CTRL_ARGS: x1 scenario, x2 field index; returns the value.
+ */
+#define MTK_SIP_KERNEL_SPM_SUSPEND_ARGS_AARCH32		U(0x82000220)
+#define MTK_SIP_KERNEL_SPM_SUSPEND_ARGS_AARCH64		U(0xc2000220)
+#define MTK_SIP_KERNEL_SPM_IRQ0_HANDLER_AARCH32		U(0x82000222)
+#define MTK_SIP_KERNEL_SPM_IRQ0_HANDLER_AARCH64		U(0xc2000222)
+#define MTK_SIP_KERNEL_SPM_AP_MDSRC_REQ_AARCH32		U(0x82000223)
+#define MTK_SIP_KERNEL_SPM_AP_MDSRC_REQ_AARCH64		U(0xc2000223)
+#define MTK_SIP_KERNEL_SPM_PWR_CTRL_ARGS_AARCH32	U(0x82000224)
+#define MTK_SIP_KERNEL_SPM_PWR_CTRL_ARGS_AARCH64	U(0xc2000224)
+#define MTK_SIP_KERNEL_SPM_GET_PWR_CTRL_ARGS_AARCH32	U(0x8200022b)
+#define MTK_SIP_KERNEL_SPM_GET_PWR_CTRL_ARGS_AARCH64	U(0xc200022b)
+
+/*
  * SPM firmware status: 0 not loaded, 1 loaded, 2 running (always the case
  * once loaded, as BL31 starts the firmware right away).
  */
@@ -57,5 +78,21 @@
  * spm_fw_load().
  */
 #define SPM_ARGS_SPMFW_INIT			U(1)
+/*
+ * x2: 1 to arm the PCM watchdog for suspend and stop the TOPRGU one, 0 for
+ * the reverse; x3: if not 0, the PCM timer to start from.
+ */
+#define SPM_ARGS_PCM_WDT			U(8)
+/* Set pending the registered interrupts whose wake-up source woke us */
+#define SPM_ARGS_IRQ_SMC_SET_PENDING		U(9)
+/*
+ * x2: SPI to register, x3: its slot (0: infracfg, 1: keypad, 2: modem,
+ * 3: display)
+ */
+#define SPM_ARGS_IRQ_SMC_REG_IRQ		U(10)
+/* Accepted and ignored: BL31 does not mask the GIC for the OS in suspend */
+#define SPM_ARGS_IRQ_SMC_SET_WAKEUP_SOURCES	U(11)
+#define SPM_ARGS_IRQ_SMC_BACKUP			U(12)
+#define SPM_ARGS_IRQ_SMC_RESTORE		U(13)
 
 #endif /* PLAT_SIP_CALLS_H */
