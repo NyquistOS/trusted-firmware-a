@@ -64,6 +64,16 @@ Supported features
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
 
+MCUSYS settings applied at boot, as MediaTek's BL31 does:
+
+- The secure-only protection of the interrupt polarity inverters
+  (``SEC_POL_CTL_ENn``) is cleared, since Linux programs the inverters
+  (``INT_POL_CTLn``) with its ``mediatek,mt6577-sysirq`` driver.
+- All CPUs take part in GIC 1-of-N SPI distribution, under software control
+  (``GIC_INT_MASK``). Linux routes each SPI to one CPU and does not depend on
+  it.
+- The MCUSYS to DRAM write FIFO is enabled (``EMI_WFIFO``).
+
 Not supported:
 
 - Cluster power down: when its last CPU is turned off, a cluster leaves the

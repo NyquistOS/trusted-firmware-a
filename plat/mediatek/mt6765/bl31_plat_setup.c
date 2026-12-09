@@ -174,21 +174,36 @@ void bl31_plat_arch_setup(void)
 	plat_configure_mmu_el3();
 }
 
+/*
+ * MCUSYS settings that MediaTek's BL31 applies at boot and that the later
+ * stages depend on.
+ */
 static void mt6765_mcusys_init(void)
 {
 	unsigned int i;
 
-	/* Let the normal world program the interrupt polarity inverters */
+	/*
+	 * Linux owns the interrupt polarity inverters: its
+	 * "mediatek,mt6577-sysirq" driver programs INT_POL_CTLn for every
+	 * active-low or falling-edge SPI. Drop the secure-only protection so
+	 * that its writes take effect.
+	 */
 	for (i = 0U; i < MCUCFG_NR_INT_POL_CTL; i++) {
 		mmio_write_32(MCUCFG_SEC_POL_CTL_EN0 + (i * 4U), 0U);
 	}
 
-	/* Route SPIs with the GIC's own 1-of-N logic over all 8 CPUs */
+	/*
+	 * Let all eight CPUs take part in 1-of-N SPI distribution, under
+	 * software control, so that SPIs routed with GICD_IROUTER.IRM == 1
+	 * behave as the GIC architecture describes. Linux on this SoC routes
+	 * every SPI to a single CPU (IRM == 0) and is not affected.
+	 */
 	mmio_clrsetbits_32(MCUCFG_GIC_INT_MASK,
 			   GIC500_ACTIVE_SEL_MASK | GIC500_ACTIVE_CPU_MASK,
-			   U(0xff) << GIC500_ACTIVE_CPU_SHIFT);
+			   GIC500_ACTIVE_SEL_SW |
+			   (U(0xff) << GIC500_ACTIVE_CPU_SHIFT));
 
-	/* MCUSYS write FIFO towards the EMI, enabled by the stock firmware */
+	/* Buffer the CPU writes to DRAM, as MediaTek's BL31 does */
 	mmio_write_32(MCUCFG_EMI_WFIFO, MCUCFG_EMI_WFIFO_EN);
 }
 
