@@ -22,6 +22,7 @@ Platform Ports
    intel-agilex5
    intel-stratix10
    marvell/index
+   mt6765
    mt8183
    mt8186
    mt8188
