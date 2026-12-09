@@ -18,8 +18,13 @@ include lib/xlat_tables_v2/xlat_tables.mk
 
 USE_GIC_DRIVER		:=	3
 
+# The BL31 log buffer is only known once the preloader handoff is parsed
+PLAT_XLAT_TABLES_DYNAMIC	:=	1
+$(eval $(call add_define,PLAT_XLAT_TABLES_DYNAMIC))
+
 PLAT_INCLUDES	:=	-I${MTK_PLAT}/common/				\
 			-I${MTK_PLAT}/include/				\
+			-I${MTK_PLAT_SOC}/drivers/log/			\
 			-I${MTK_PLAT_SOC}/drivers/pmic/			\
 			-I${MTK_PLAT_SOC}/drivers/spmc/			\
 			-I${MTK_PLAT_SOC}/drivers/wdt/			\
@@ -41,6 +46,7 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/aarch64/plat_helpers.S		\
 			${MTK_PLAT_SOC}/aarch64/platform_common.c	\
 			${MTK_PLAT_SOC}/bl31_plat_setup.c		\
+			${MTK_PLAT_SOC}/drivers/log/mtk_log.c		\
 			${MTK_PLAT_SOC}/drivers/pmic/pmic.c		\
 			${MTK_PLAT_SOC}/drivers/spmc/mtspmc.c		\
 			${MTK_PLAT_SOC}/drivers/timer/mt_timer.c	\

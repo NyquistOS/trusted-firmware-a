@@ -21,6 +21,7 @@
 
 #include <mcucfg.h>
 #include <mtk_boot_tag.h>
+#include <mtk_log.h>
 #include <mtspmc.h>
 #include <plat_private.h>
 #include <platform_def.h>
@@ -87,6 +88,29 @@ static bool mtk_read_boot_tag_u32(uintptr_t list, uint32_t tag, uint32_t *val)
 	return true;
 }
 
+/*
+ * Log to the buffer that the preloader reserves for BL31 ("atf-log-reserved"),
+ * so that BL33 and the OS can read the BL31 messages.
+ */
+static void mtk_log_setup(struct mt6765_bl33_dt_info *dt_info)
+{
+	uint64_t base, size;
+
+	if (mt6765_mblock_find(dt_info->mem_tag, dt_info->mem_tag_size,
+			       "atf-log-reserved", &base, &size) != 0) {
+		return;
+	}
+
+	if (mtk_log_register((uintptr_t)base, (size_t)size) != 0) {
+		WARN("Cannot log to 0x%llx (0x%llx bytes)\n",
+		     (unsigned long long)base, (unsigned long long)size);
+		return;
+	}
+
+	dt_info->log_base = base;
+	dt_info->log_size = size;
+}
+
 static uint32_t mtk_bl33_spsr(void)
 {
 	unsigned int el = el_implemented(2) != EL_IMPL_NONE ? MODE_EL2 :
@@ -146,6 +170,8 @@ static int mtk_parse_preloader_handoff(void)
 		return -1;
 	}
 
+	mtk_log_setup(&dt_info);
+
 	dt_info.has_boot_mode = mtk_read_boot_tag_u32(list,
 						      MTK_BOOT_TAG_BOOT_MODE,
 						      &dt_info.boot_mode);
@@ -197,6 +223,11 @@ void bl31_plat_arch_setup(void)
 	plat_mtk_enable_scu(read_mpidr());
 
 	plat_configure_mmu_el3();
+
+	/* Early, so that the log buffer gets the BL31 banner */
+	if (mtk_parse_preloader_handoff() != 0) {
+		panic();
+	}
 }
 
 /*
@@ -239,10 +270,6 @@ void bl31_platform_setup(void)
 
 	mt6765_mcusys_init();
 	spmc_init();
-
-	if (mtk_parse_preloader_handoff() != 0) {
-		panic();
-	}
 }
 
 void bl31_plat_runtime_setup(void)
@@ -253,9 +280,7 @@ void bl31_plat_runtime_setup(void)
 	 */
 	rgu_wdt_kick();
 
-#if MT6765_CONSOLE
 	console_switch_state(CONSOLE_FLAG_RUNTIME);
-#endif
 }
 
 entry_point_info_t *bl31_plat_get_next_image_ep_info(uint32_t type)

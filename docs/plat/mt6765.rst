@@ -58,6 +58,28 @@ pass the tag.
 BL31 refuses to start BL33 (and stops) if the handoff is malformed or if the
 device tree location overlaps a reservation.
 
+Log buffer
+~~~~~~~~~~
+
+The preloader reserves 256 KiB of DRAM for BL31 messages ("atf-log-reserved",
+allocated below 3 GiB). BL31 registers it as a console for the boot, runtime
+and crash states, right after enabling its MMU, and marks its
+``/reserved-memory`` node with ``compatible = "mediatek,atf-log-reserved"``.
+The layout is the one read by MediaTek's Linux ``mediatek,atf_logger``
+driver (``/proc/atf_log/atf_log``):
+
+- offset 0: a 512-byte control block, of which the first 48 bytes are used:
+  ``u64 log_addr`` (physical address of the ring buffer), ``u64 log_size``
+  (its size), ``u32 write_offset`` (written by BL31), ``u32 read_offset``
+  (owned by the reader), then 24 bytes of zeroes.
+- offset 512: the ring buffer. BL31 stores each character at
+  ``write_offset`` and then advances it, wrapping at ``log_size``, without
+  ever waiting for the reader.
+
+BL31 maps the buffer as non-cacheable memory, so readers must not access it
+through a cacheable mapping without invalidating it first. BL31 never reads
+back anything from the buffer.
+
 Supported features
 ------------------
 
