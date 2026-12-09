@@ -139,6 +139,44 @@ void spm_poweron_cluster(unsigned int cluster)
 	mmio_write_32(INFRA_TOPAXI_PROTECTEN_1_CLR, spmc_regs[cluster].prot_mask);
 }
 
+/*
+ * Power down a cluster whose CPUs are all powered down, from a CPU of another
+ * cluster: block the bus between the cluster and the infra, then remove the
+ * cluster power. Returns false if either step times out, with the cluster
+ * left powered and its bus unblocked.
+ */
+bool spm_poweroff_cluster(unsigned int cluster, unsigned int timeout_us)
+{
+	const uint32_t mask = spmc_regs[cluster].prot_mask;
+	uint64_t timeout;
+
+	assert(cluster < PLATFORM_CLUSTER_COUNT);
+
+	/* Cut the power right away instead of waiting for the cluster */
+	mmio_setbits_32(spmc_regs[cluster].cluster_spmc,
+			SPMC_SW_COQ_DIS | SPMC_SW_NO_WAIT_Q);
+
+	mmio_write_32(INFRA_TOPAXI_PROTECTEN_1_SET, mask);
+	timeout = timeout_init_us(timeout_us);
+	while ((mmio_read_32(INFRA_TOPAXI_PROTECTEN_STA1_1) & mask) != mask) {
+		if (timeout_elapsed(timeout)) {
+			mmio_write_32(INFRA_TOPAXI_PROTECTEN_1_CLR, mask);
+			return false;
+		}
+	}
+
+	mmio_clrbits_32(spmc_regs[cluster].cluster_pwr_con, PWRCTRL_PWR_ON);
+	timeout = timeout_init_us(timeout_us);
+	while (spm_get_cluster_powerstate(cluster)) {
+		if (timeout_elapsed(timeout)) {
+			spm_poweron_cluster(cluster);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void spm_poweron_cpu(unsigned int cluster, unsigned int cpu)
 {
 	uintptr_t pwr_con = cpu_pwr_con(cluster, cpu);

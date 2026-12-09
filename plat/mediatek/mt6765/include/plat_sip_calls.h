@@ -9,7 +9,22 @@
 
 #include <lib/utils_def.h>
 
-#define MTK_PLAT_SIP_NUM_CALLS		U(2)
+#define MTK_PLAT_SIP_NUM_CALLS		U(6)
+
+/*
+ * CPU hotplug, made by the vendor Linux CPU hotplug driver from a surviving
+ * CPU once a CPU, then possibly its whole cluster, is offline:
+ * - POWER_DOWN_CLUSTER (x1: cluster) powers down a cluster all CPUs of which
+ *   are powered down;
+ * - POWER_DOWN_CORE (x1: linear CPU index) waits for a CPU that was turned
+ *   off to be powered down.
+ * Both return MTK_SIP_E_SUCCESS, or MTK_SIP_E_INVALID_PARAM if refused or
+ * timed out.
+ */
+#define MTK_SIP_POWER_DOWN_CLUSTER_AARCH32	U(0x82000210)
+#define MTK_SIP_POWER_DOWN_CLUSTER_AARCH64	U(0xc2000210)
+#define MTK_SIP_POWER_DOWN_CORE_AARCH32		U(0x82000212)
+#define MTK_SIP_POWER_DOWN_CORE_AARCH64		U(0xc2000212)
 
 /*
  * Four 32-bit words from the TRNG, in x0 - x3, if x1 holds

@@ -24,6 +24,9 @@ void plat_mtk_disable_scu(u_register_t mpidr);
 
 void mt_timer_init(void);
 
+int plat_mtk_cluster_pwr_off(unsigned int cluster);
+int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx);
+
 /* What the preloader handed over that is passed on in the BL33 device tree */
 struct mt6765_bl33_dt_info {
 	const void *mem_tag;		/* BOOT_TAG_MEM payload */

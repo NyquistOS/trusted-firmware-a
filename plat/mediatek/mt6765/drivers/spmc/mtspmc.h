@@ -17,6 +17,7 @@ void spm_set_cpu_power_off(unsigned int cluster, unsigned int cpu);
 bool spm_wait_cpu_power_off(unsigned int cluster, unsigned int cpu,
 			    unsigned int timeout_us);
 void spm_poweron_cluster(unsigned int cluster);
+bool spm_poweroff_cluster(unsigned int cluster, unsigned int timeout_us);
 
 bool spm_get_cpu_powerstate(unsigned int cluster, unsigned int cpu);
 bool spm_get_cluster_powerstate(unsigned int cluster);

@@ -9,6 +9,7 @@
 #include <arch_helpers.h>
 #include <common/debug.h>
 #include <lib/psci/psci.h>
+#include <lib/spinlock.h>
 #include <plat/common/platform.h>
 
 #include <mtspmc.h>
@@ -24,7 +25,13 @@
 /* Time a CPU that was just turned off may take to reach WFI */
 #define CPU_PWR_OFF_TIMEOUT_US	U(10000)
 
+/* Time the bus protection and the cluster power down may each take */
+#define CLUSTER_PWR_OFF_TIMEOUT_US	U(1000)
+
 static uintptr_t secure_entrypoint;
+
+/* Serialises cluster power down against CPU power up */
+static spinlock_t cluster_pwr_lock;
 
 static void plat_cpu_standby(plat_local_state_t cpu_state)
 {
@@ -45,22 +52,27 @@ static int plat_mtk_pwr_domain_on(u_register_t mpidr)
 {
 	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
 	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
+	int ret = PSCI_E_SUCCESS;
+
+	spin_lock(&cluster_pwr_lock);
 
 	if (!spm_get_cluster_powerstate(cluster)) {
 		spm_poweron_cluster(cluster);
 	}
 
 	/* A CPU that has just been turned off may still be on its way down */
-	if (!spm_wait_cpu_power_off(cluster, cpu, CPU_PWR_OFF_TIMEOUT_US)) {
+	if (spm_wait_cpu_power_off(cluster, cpu, CPU_PWR_OFF_TIMEOUT_US)) {
+		mcucfg_init_archstate(cluster, cpu, true);
+		mcucfg_set_bootaddr(cluster, cpu, secure_entrypoint);
+		spm_poweron_cpu(cluster, cpu);
+	} else {
 		ERROR("CPU 0x%lx did not power down\n", mpidr);
-		return PSCI_E_INTERN_FAIL;
+		ret = PSCI_E_INTERN_FAIL;
 	}
 
-	mcucfg_init_archstate(cluster, cpu, true);
-	mcucfg_set_bootaddr(cluster, cpu, secure_entrypoint);
-	spm_poweron_cpu(cluster, cpu);
+	spin_unlock(&cluster_pwr_lock);
 
-	return PSCI_E_SUCCESS;
+	return ret;
 }
 
 static void plat_mtk_pwr_domain_on_finish(const psci_power_state_t *state)
@@ -78,9 +90,9 @@ static void plat_mtk_pwr_domain_on_finish(const psci_power_state_t *state)
 
 /*
  * The CPU is removed from coherency here and powered down by the SPMC once it
- * reaches STANDBYWFI. Cluster power down is not implemented: the cluster
- * stays powered, with its L2 cleaned by the PSCI library and outside the
- * coherency domain, until one of its CPUs is turned on again.
+ * reaches STANDBYWFI. When it is the last CPU of its cluster, the cluster
+ * leaves the coherency domain with its L2 cleaned by the PSCI library, but
+ * stays powered: see plat_mtk_cluster_pwr_off().
  */
 static void plat_mtk_pwr_domain_off(const psci_power_state_t *state)
 {
@@ -95,6 +107,59 @@ static void plat_mtk_pwr_domain_off(const psci_power_state_t *state)
 
 	spm_enable_cpu_auto_off(cluster, cpu);
 	spm_set_cpu_power_off(cluster, cpu);
+}
+
+/*
+ * Power down a cluster after its last CPU was turned off.
+ *
+ * A cluster cannot remove its own power: the bus between the cluster and the
+ * infra has to be blocked first, which also cuts the path from its CPUs to
+ * the SPM. MediaTek's firmware does it on request of another CPU, through a
+ * SiP call that its Linux CPU hotplug driver makes once a cluster has no CPU
+ * left online. The request is only honoured for another cluster all CPUs of
+ * which are powered down; a concurrent CPU_ON waits for it to complete and
+ * powers the cluster up again.
+ */
+int plat_mtk_cluster_pwr_off(unsigned int cluster)
+{
+	unsigned int cpu;
+	int ret = 0;
+
+	if ((cluster >= PLATFORM_CLUSTER_COUNT) ||
+	    (cluster == MPIDR_AFFLVL1_VAL(read_mpidr()))) {
+		return -1;
+	}
+
+	spin_lock(&cluster_pwr_lock);
+
+	for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
+		if (spm_get_cpu_powerstate(cluster, cpu)) {
+			ret = -1;
+			break;
+		}
+	}
+
+	if ((ret == 0) && spm_get_cluster_powerstate(cluster) &&
+	    !spm_poweroff_cluster(cluster, CLUSTER_PWR_OFF_TIMEOUT_US)) {
+		ERROR("Cluster %u did not power down\n", cluster);
+		ret = -1;
+	}
+
+	spin_unlock(&cluster_pwr_lock);
+
+	return ret;
+}
+
+/* Wait for a CPU that was turned off to be powered down */
+int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx)
+{
+	if (cpu_idx >= PLATFORM_CORE_COUNT) {
+		return -1;
+	}
+
+	return spm_wait_cpu_power_off(cpu_idx / PLATFORM_MAX_CPUS_PER_CLUSTER,
+				      cpu_idx % PLATFORM_MAX_CPUS_PER_CLUSTER,
+				      CPU_PWR_OFF_TIMEOUT_US) ? 0 : -1;
 }
 
 static int plat_mtk_validate_power_state(unsigned int power_state,

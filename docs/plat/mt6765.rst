@@ -88,7 +88,22 @@ Supported features
 - Generic timer at 13 MHz, fed by the CPUXGPT counter, which BL31 configures.
 - PSCI ``CPU_ON`` and ``CPU_OFF`` on both clusters through the SPM CPU power
   controller (SPMC). A CPU being turned off is removed from coherency and
-  powered down by the SPMC once it reaches WFI.
+  powered down by the SPMC once it reaches WFI. When it is the last CPU of
+  its cluster, the cluster leaves the coherency domain with its L2 cleaned.
+- Cluster power down on request of another CPU, through the MediaTek
+  ``POWER_DOWN_CLUSTER`` SiP call (0xc2000210, cluster number in ``x1``),
+  which the vendor Linux CPU hotplug driver (``mtk_cpuhp``) makes once a
+  cluster has no CPU online, as with MediaTek's own BL31. BL31 refuses it for
+  the caller's own cluster and for a cluster that still has a CPU powered.
+  ``CPU_ON`` powers the cluster up again. ``POWER_DOWN_CORE`` (0xc2000212)
+  waits for a CPU that was turned off to be powered down.
+
+  A cluster cannot power itself down: the bus between the cluster and the
+  infra must be blocked before its power is removed, and this also cuts its
+  CPUs off from the SPM. PSCI has no point at which another CPU runs once a
+  cluster's last CPU is off, and MediaTek uses no hardware cluster auto power
+  down on this SoC, so without that SiP call (e.g. with another OS) clusters
+  stay powered while all their CPUs are off.
 - PSCI ``CPU_SUSPEND`` to CPU standby (WFI) only.
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
@@ -112,8 +127,6 @@ MCUSYS settings applied at boot, as MediaTek's BL31 does:
 
 Not supported:
 
-- Cluster power down: when its last CPU is turned off, a cluster leaves the
-  coherency domain with its L2 cleaned, but stays powered.
 - CPU and cluster power down idle states and ``SYSTEM_SUSPEND``, which need
   the MediaTek SPM firmware and its suspend flows.
 - MediaTek specific SiP calls (DEVAPC, AArch32 kernel boot, ...).

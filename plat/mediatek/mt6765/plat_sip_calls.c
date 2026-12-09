@@ -10,6 +10,7 @@
 #include <lib/smccc.h>
 
 #include <mtk_sip_svc.h>
+#include <plat_private.h>
 #include <plat_sip_calls.h>
 #include <rng_plat.h>
 
@@ -34,7 +35,19 @@ uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
 				    void *handle,
 				    u_register_t flags)
 {
+	int ret;
+
 	switch (smc_fid) {
+	case MTK_SIP_POWER_DOWN_CLUSTER_AARCH32:
+	case MTK_SIP_POWER_DOWN_CLUSTER_AARCH64:
+		ret = plat_mtk_cluster_pwr_off((unsigned int)x1);
+		SMC_RET1(handle, (ret == 0) ? MTK_SIP_E_SUCCESS :
+					      MTK_SIP_E_INVALID_PARAM);
+	case MTK_SIP_POWER_DOWN_CORE_AARCH32:
+	case MTK_SIP_POWER_DOWN_CORE_AARCH64:
+		ret = plat_mtk_cpu_wait_pwr_off((unsigned int)x1);
+		SMC_RET1(handle, (ret == 0) ? MTK_SIP_E_SUCCESS :
+					      MTK_SIP_E_INVALID_PARAM);
 	case MTK_SIP_KERNEL_GET_RND_AARCH32:
 	case MTK_SIP_KERNEL_GET_RND_AARCH64:
 		return mtk_sip_get_rnd(handle, x1);

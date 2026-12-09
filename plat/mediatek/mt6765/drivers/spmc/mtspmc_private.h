@@ -32,6 +32,9 @@
 #define PWRCTRL_PWR_ON_2ND		BIT_32(3)
 #define PWRCTRL_PWR_CLK_DIS		BIT_32(4)
 
+/* Bus protection between the CPU clusters and the infra */
+#define INFRA_TOPAXI_PROTECTEN_STA1_1	(INFRACFG_AO_BASE + U(0x258))
+#define INFRA_TOPAXI_PROTECTEN_1_SET	(INFRACFG_AO_BASE + U(0x2a8))
 #define INFRA_TOPAXI_PROTECTEN_1_CLR	(INFRACFG_AO_BASE + U(0x2ac))
 #define MP0_CPUTOP_PROT_MASK		(BIT_32(10) | BIT_32(12) | \
 					 BIT_32(13) | BIT_32(26))
