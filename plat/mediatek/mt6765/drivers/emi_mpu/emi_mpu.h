@@ -65,6 +65,7 @@ do {									\
  */
 #define EMI_MPU_REGION_BL32		U(0)
 #define EMI_MPU_REGION_BL31		U(1)
+#define EMI_MPU_REGION_SPM_FW		U(2)
 
 struct emi_region_info_t {
 	unsigned long long start;

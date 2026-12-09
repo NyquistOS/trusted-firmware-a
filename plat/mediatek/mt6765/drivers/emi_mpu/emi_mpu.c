@@ -49,20 +49,42 @@ int emi_mpu_set_protection(const struct emi_region_info_t *region_info)
 
 void emi_mpu_init(void)
 {
-	struct emi_region_info_t region_info = {
+	struct emi_region_info_t bl31 = {
 		.start = TZRAM_BASE,
-		.end = TZRAM_BASE + TZRAM_SIZE - 1U,
+		.end = SPM_FW_BASE - 1U,
 		.region = EMI_MPU_REGION_BL31,
 	};
+	struct emi_region_info_t spm_fw = {
+		.start = SPM_FW_BASE,
+		.end = SPM_FW_BASE + SPM_FW_SIZE - 1U,
+		.region = EMI_MPU_REGION_SPM_FW,
+	};
 
-	SET_ACCESS_PERMISSION(region_info.apc, LOCK,
+	SET_ACCESS_PERMISSION(bl31.apc, LOCK,
 			      FORBIDDEN, FORBIDDEN, FORBIDDEN, FORBIDDEN,
 			      FORBIDDEN, FORBIDDEN, FORBIDDEN, FORBIDDEN,
 			      FORBIDDEN, FORBIDDEN, FORBIDDEN, FORBIDDEN,
 			      FORBIDDEN, FORBIDDEN, FORBIDDEN, SEC_RW);
 
+	/*
+	 * The SPM fetches its firmware from DRAM, as a master of its own
+	 * domain whose transactions may be non-secure. The firmware is not
+	 * secret: let every master read it, but only the secure CPU write it.
+	 */
+	SET_ACCESS_PERMISSION(spm_fw.apc, LOCK,
+			      SEC_R_NSEC_R, SEC_R_NSEC_R, SEC_R_NSEC_R,
+			      SEC_R_NSEC_R, SEC_R_NSEC_R, SEC_R_NSEC_R,
+			      SEC_R_NSEC_R, SEC_R_NSEC_R, SEC_R_NSEC_R,
+			      SEC_R_NSEC_R, SEC_R_NSEC_R, SEC_R_NSEC_R,
+			      SEC_R_NSEC_R, SEC_R_NSEC_R, SEC_R_NSEC_R,
+			      SEC_RW_NSEC_R);
+
 	/* Not fatal: BL33 still marks the window as reserved */
-	if (emi_mpu_set_protection(&region_info) != 0) {
+	if (emi_mpu_set_protection(&bl31) != 0) {
 		ERROR("Cannot protect BL31 with the EMI MPU\n");
+	}
+
+	if (emi_mpu_set_protection(&spm_fw) != 0) {
+		ERROR("Cannot protect the SPM firmware with the EMI MPU\n");
 	}
 }

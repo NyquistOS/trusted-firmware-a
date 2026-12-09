@@ -90,8 +90,15 @@
 #define TZRAM_BASE			U(0x47d80000)
 #define TZRAM_SIZE			U(0x50000)
 
+/*
+ * The top 64 KiB of the reservation hold the SPM firmware, which the SPM
+ * fetches from DRAM, so they are protected separately from BL31.
+ */
+#define SPM_FW_SIZE			U(0x10000)
+#define SPM_FW_BASE			(TZRAM_BASE + TZRAM_SIZE - SPM_FW_SIZE)
+
 #define BL31_BASE			(TZRAM_BASE + U(0x1000))
-#define BL31_LIMIT			(TZRAM_BASE + TZRAM_SIZE)
+#define BL31_LIMIT			SPM_FW_BASE
 
 /* Preloader handoff buffer ("pl-bootarg" mblock), read once at cold boot */
 #define MTK_PL_BOOTARG_BASE		U(0x47dd0000)

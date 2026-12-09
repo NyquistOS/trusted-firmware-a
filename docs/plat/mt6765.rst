@@ -25,7 +25,8 @@ Preloader handoff
 
 - BL31 is linked at 0x47d81000, inside the 0x47d80000 - 0x47dd0000 window
   ("atf-reserved") that the preloader reserves. Code, data, stacks and
-  translation tables must all fit in it.
+  translation tables must all fit below 0x47dc0000; the top 64 KiB of the
+  window are kept for the SPM firmware.
 - ``x0`` points to the preloader parameter block (BL33 entry point and a list
   of boot tags) in the "pl-bootarg" buffer at 0x47dd0000. The upper 32 bits of
   ``x0`` are not defined and are discarded.
@@ -109,9 +110,12 @@ Supported features
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
-- EMI MPU protection of the BL31 window (0x47d80000 - 0x47dcffff, region
+- EMI MPU protection of the BL31 window (0x47d80000 - 0x47dbffff, region
   1, locked): only secure accesses from the CPUs are allowed, any other bus
-  master and any non-secure access is rejected by the DRAM controller.
+  master and any non-secure access is rejected by the DRAM controller. The
+  top 64 KiB of the window (0x47dc0000 - 0x47dcffff, region 2, locked) hold
+  the SPM firmware: every master may read them, as the SPM fetches its
+  firmware from DRAM, but only secure CPU accesses may write them.
 - SMCCC ``TRNG`` (``TRNG_SUPPORT=1``) and the MediaTek ``GET_RND`` SiP call
   (0xc200026a, read by the Linux ``arm,sec-rng`` driver), both backed by the
   SoC's TRNG.
