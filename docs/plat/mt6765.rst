@@ -104,7 +104,8 @@ Supported features
   cluster's last CPU is off, and MediaTek uses no hardware cluster auto power
   down on this SoC, so without that SiP call (e.g. with another OS) clusters
   stay powered while all their CPUs are off.
-- PSCI ``CPU_SUSPEND`` to CPU standby (WFI) only.
+- PSCI ``CPU_SUSPEND`` to CPU standby (WFI) only, with a StateID of 0 or 1
+  (``arm,psci-suspend-param = <0x1>``, as in MediaTek's device trees).
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
@@ -127,8 +128,23 @@ MCUSYS settings applied at boot, as MediaTek's BL31 does:
 
 Not supported:
 
-- CPU and cluster power down idle states and ``SYSTEM_SUSPEND``, which need
-  the MediaTek SPM firmware and its suspend flows.
+- CPU and cluster power down idle states. A CPU or cluster powered down in
+  idle has to be powered up again on a wake-up interrupt, which on this SoC
+  only the SSPM firmware does (MediaTek's "MCDI"). The SSPM is loaded and
+  started by the preloader, but its interface is undocumented and is driven
+  both by BL31 and by a vendor Linux driver (``mcdi``), and a CPU left in
+  WFI with its GIC CPU interface asleep would hang. ``CPU_SUSPEND`` requests
+  for these states (MediaTek's StateID 1, at power levels 0 and 1) fail with
+  ``INVALID_PARAMETERS`` without the CPU sleeping, so the OS should not use
+  them: the vendor ``mcdi`` driver retries them from its idle loop instead of
+  falling back to WFI.
+- The SoC idle states (SODI, SODI3, deep idle) and system suspend (StateIDs 2
+  to 5, and ``SYSTEM_SUSPEND``). They are run by the SPM PCM firmware, from
+  the ``spmfw`` partition, which MediaTek's LK, not the preloader, loads into
+  DRAM and hands to BL31 with a SiP call accepted only from LK. BL31 would
+  also need the DRAM type dependent firmware selection, the SPM power
+  control, wake-up source and PMIC wrapper tables, the SPM SiP calls of the
+  vendor Linux driver, and a BL33 that loads the firmware.
 - MediaTek specific SiP calls (DEVAPC, AArch32 kernel boot, ...).
 
 Boot time

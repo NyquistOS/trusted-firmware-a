@@ -22,6 +22,9 @@
 #define MTK_LOCAL_STATE_RET	U(1)
 #define MTK_LOCAL_STATE_OFF	U(2)
 
+/* CPU_SUSPEND StateID of CPU standby in MediaTek's device trees */
+#define MTK_PSTATE_ID_STANDBY	U(1)
+
 /* Time a CPU that was just turned off may take to reach WFI */
 #define CPU_PWR_OFF_TIMEOUT_US	U(10000)
 
@@ -162,13 +165,24 @@ int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx)
 				      CPU_PWR_OFF_TIMEOUT_US) ? 0 : -1;
 }
 
+/*
+ * Only CPU standby (WFI) is supported, with a StateID of 0 or of 1, the one
+ * MediaTek's device trees use for it.
+ *
+ * Power down states are not: on this SoC, a CPU or cluster powered down in
+ * idle is only powered up again on a wake-up interrupt by the SSPM firmware
+ * (MCDI), whose interface is undocumented and also driven by a vendor Linux
+ * driver, and the deeper states (SODI, deep idle, suspend) are run by the SPM
+ * PCM firmware, which neither the preloader nor BL31 load.
+ */
 static int plat_mtk_validate_power_state(unsigned int power_state,
 					 psci_power_state_t *req_state)
 {
-	/* Only CPU retention (WFI) is supported */
+	unsigned int id = psci_get_pstate_id(power_state);
+
 	if ((psci_get_pstate_type(power_state) != PSTATE_TYPE_STANDBY) ||
 	    (psci_get_pstate_pwrlvl(power_state) != MPIDR_AFFLVL0) ||
-	    (psci_get_pstate_id(power_state) != 0U)) {
+	    ((id != 0U) && (id != MTK_PSTATE_ID_STANDBY))) {
 		return PSCI_E_INVALID_PARAMS;
 	}
 
