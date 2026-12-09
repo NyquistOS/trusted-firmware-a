@@ -17,6 +17,7 @@
 #include <platform_def.h>
 #include <pmic.h>
 #include <rgu.h>
+#include <spm.h>
 
 #define MTK_LOCAL_STATE_RUN	U(0)
 #define MTK_LOCAL_STATE_RET	U(1)
@@ -56,6 +57,9 @@ static int plat_mtk_pwr_domain_on(u_register_t mpidr)
 	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
 	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
 	int ret = PSCI_E_SUCCESS;
+
+	/* The OS is running: BL33 can no longer hand over the SPM firmware */
+	spm_fw_lock();
 
 	spin_lock(&cluster_pwr_lock);
 
@@ -179,6 +183,8 @@ static int plat_mtk_validate_power_state(unsigned int power_state,
 					 psci_power_state_t *req_state)
 {
 	unsigned int id = psci_get_pstate_id(power_state);
+
+	spm_fw_lock();
 
 	if ((psci_get_pstate_type(power_state) != PSTATE_TYPE_STANDBY) ||
 	    (psci_get_pstate_pwrlvl(power_state) != MPIDR_AFFLVL0) ||

@@ -27,6 +27,7 @@
 #include <plat_private.h>
 #include <platform_def.h>
 #include <rgu.h>
+#include <spm.h>
 
 static entry_point_info_t bl33_ep_info;
 
@@ -129,6 +130,7 @@ static int mtk_parse_preloader_handoff(void)
 	struct mt6765_bl33_dt_info dt_info = { 0 };
 	struct mtk_bl_param param;
 	struct mtk_boot_tag_gz_info gz;
+	struct mtk_boot_tag_emi_info emi;
 	const void *tag;
 	size_t size;
 	uintptr_t list, bl33;
@@ -172,6 +174,14 @@ static int mtk_parse_preloader_handoff(void)
 	}
 
 	mtk_log_setup(&dt_info);
+
+	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_EMI_INFO, &size);
+	if ((tag != NULL) && (size >= sizeof(emi))) {
+		(void)memcpy(&emi, tag, sizeof(emi));
+		spm_set_dram_info(emi.dram_type, emi.freq_step[0]);
+	} else {
+		WARN("No BOOT_TAG_EMI_INFO: the SPM firmware cannot be used\n");
+	}
 
 	dt_info.has_boot_mode = mtk_read_boot_tag_u32(list,
 						      MTK_BOOT_TAG_BOOT_MODE,
@@ -272,6 +282,7 @@ void bl31_platform_setup(void)
 	emi_mpu_init();
 	mt6765_mcusys_init();
 	spmc_init();
+	spm_boot_init();
 }
 
 void bl31_plat_runtime_setup(void)

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 
+#include <common/debug.h>
 #include <common/runtime_svc.h>
 #include <lib/smccc.h>
 
@@ -13,6 +14,7 @@
 #include <plat_private.h>
 #include <plat_sip_calls.h>
 #include <rng_plat.h>
+#include <spm.h>
 
 static uintptr_t mtk_sip_get_rnd(void *handle, u_register_t magic)
 {
@@ -24,6 +26,33 @@ static uintptr_t mtk_sip_get_rnd(void *handle, u_register_t magic)
 	}
 
 	SMC_RET4(handle, val[0], val[1], val[2], val[3]);
+}
+
+static uintptr_t mtk_sip_spm_args(void *handle, u_register_t cmd,
+				  u_register_t x2, u_register_t x3)
+{
+	int ret = MTK_SIP_E_SUCCESS;
+
+	if (cmd != SPM_ARGS_SPMFW_INIT) {
+		spm_fw_lock();
+	}
+
+	switch (cmd) {
+	case SPM_ARGS_SPMFW_INIT:
+		ret = spm_fw_load((uintptr_t)x2, (size_t)x3);
+		break;
+	case SPM_ARGS_SPMFW_IDX:
+		if ((int)x2 != spm_fw_index()) {
+			WARN("SPM: the OS expects firmware %d, not %d\n",
+			     (int)x2, spm_fw_index());
+		}
+		break;
+	default:
+		ret = MTK_SIP_E_NOT_SUPPORTED;
+		break;
+	}
+
+	SMC_RET1(handle, (u_register_t)(long)ret);
 }
 
 uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
@@ -48,6 +77,13 @@ uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
 		ret = plat_mtk_cpu_wait_pwr_off((unsigned int)x1);
 		SMC_RET1(handle, (ret == 0) ? MTK_SIP_E_SUCCESS :
 					      MTK_SIP_E_INVALID_PARAM);
+	case MTK_SIP_KERNEL_SPM_FIRMWARE_STATUS_AARCH32:
+	case MTK_SIP_KERNEL_SPM_FIRMWARE_STATUS_AARCH64:
+		spm_fw_lock();
+		SMC_RET1(handle, spm_fw_status());
+	case MTK_SIP_KERNEL_SPM_ARGS_AARCH32:
+	case MTK_SIP_KERNEL_SPM_ARGS_AARCH64:
+		return mtk_sip_spm_args(handle, x1, x2, x3);
 	case MTK_SIP_KERNEL_GET_RND_AARCH32:
 	case MTK_SIP_KERNEL_GET_RND_AARCH64:
 		return mtk_sip_get_rnd(handle, x1);

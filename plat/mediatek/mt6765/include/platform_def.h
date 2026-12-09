@@ -124,7 +124,8 @@
  ******************************************************************************/
 #define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 32)
 #define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 32)
-#define MAX_XLAT_TABLES			U(8)
+/* Two spare tables for the SPM firmware payload, mapped while it is read */
+#define MAX_XLAT_TABLES			U(10)
 #define MAX_MMAP_REGIONS		U(16)
 
 #endif /* PLATFORM_DEF_H */

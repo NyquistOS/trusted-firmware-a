@@ -30,6 +30,9 @@ static const mmap_region_t plat_mmap[] = {
 	/* Preloader handoff, only read at cold boot */
 	MAP_REGION_FLAT(MTK_PL_BOOTARG_BASE, MTK_PL_BOOTARG_SIZE,
 			MT_MEMORY | MT_RO | MT_SECURE),
+	/* SPM firmware, fetched from DRAM by the SPM */
+	MAP_REGION_FLAT(SPM_FW_BASE, SPM_FW_SIZE,
+			MT_NON_CACHEABLE | MT_RW | MT_SECURE),
 	/* Device tree handed to BL33 */
 	MAP_REGION_FLAT(MTK_BL33_FDT_BASE, MTK_BL33_FDT_SIZE,
 			MT_MEMORY | MT_RW | MT_NS),

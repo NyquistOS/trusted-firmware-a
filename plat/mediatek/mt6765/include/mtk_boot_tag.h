@@ -34,6 +34,7 @@ struct mtk_boot_tag_header {
 #define MTK_BOOT_TAG_BOOT_REASON	U(0x88610001)
 #define MTK_BOOT_TAG_BOOT_MODE		U(0x88610002)
 #define MTK_BOOT_TAG_MEM		U(0x88610005)
+#define MTK_BOOT_TAG_EMI_INFO		U(0x88610020)
 #define MTK_BOOT_TAG_GZ_INFO		U(0x88610023)
 
 #define MTK_MBLOCK_NUM_MAX		128
@@ -95,6 +96,18 @@ struct mtk_boot_tag_gz_info {
 	uint32_t build_variant;
 };
 
+/* Start of BOOT_TAG_EMI_INFO, as built with MTK_EMI_COMMON */
+struct mtk_boot_tag_emi_info {
+	uint8_t dram_type;
+	uint8_t support_ch_cnt;
+	uint8_t ch_cnt;
+	uint8_t rk_cnt;
+	uint16_t mr_cnt;
+	uint16_t freq_cnt;
+	uint64_t rk_size[2];
+	uint32_t freq_step[3];		/* DRAM data rates, in Mbps */
+};
+
 /* Offsets of the preloader's AArch32 build of these structures */
 CASSERT(__builtin_offsetof(struct mtk_boot_tag_mem, mblock_info) == 0x28,
 	assert_mtk_boot_tag_mem_mblock_info);
@@ -108,5 +121,7 @@ CASSERT(__builtin_offsetof(struct mtk_boot_tag_mem, orig_dram_info) == 0x5840,
 	assert_mtk_boot_tag_mem_orig_dram_info);
 CASSERT(sizeof(struct mtk_boot_tag_mem) == 0x58a8,
 	assert_mtk_boot_tag_mem_size);
+CASSERT(__builtin_offsetof(struct mtk_boot_tag_emi_info, freq_step) == 0x18,
+	assert_mtk_boot_tag_emi_info_freq_step);
 
 #endif /* MTK_BOOT_TAG_H */
