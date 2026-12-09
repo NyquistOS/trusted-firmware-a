@@ -23,6 +23,7 @@
 #define SYSTIMER_BASE			(IO_PHYS + U(0x17000))
 #define MCUCFG_BASE			(IO_PHYS + U(0x200000))
 #define TRNG_BASE			(IO_PHYS + U(0x20f000))
+#define EMI_MPU_BASE			(IO_PHYS + U(0x226000))
 #define PLAT_MT_CCI_BASE		(IO_PHYS + U(0x390000))
 #define UART0_BASE			(IO_PHYS + U(0x1002000))
 

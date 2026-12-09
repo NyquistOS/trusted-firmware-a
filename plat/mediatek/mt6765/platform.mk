@@ -25,6 +25,7 @@ $(eval $(call add_define,PLAT_XLAT_TABLES_DYNAMIC))
 PLAT_INCLUDES	:=	-I${MTK_PLAT}/common/				\
 			-I${MTK_PLAT}/include/				\
 			-I${MTK_PLAT}/drivers/rng/${PLAT}/		\
+			-I${MTK_PLAT_SOC}/drivers/emi_mpu/		\
 			-I${MTK_PLAT_SOC}/drivers/log/			\
 			-I${MTK_PLAT_SOC}/drivers/pmic/			\
 			-I${MTK_PLAT_SOC}/drivers/spmc/			\
@@ -49,6 +50,7 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/aarch64/plat_helpers.S		\
 			${MTK_PLAT_SOC}/aarch64/platform_common.c	\
 			${MTK_PLAT_SOC}/bl31_plat_setup.c		\
+			${MTK_PLAT_SOC}/drivers/emi_mpu/emi_mpu.c	\
 			${MTK_PLAT_SOC}/drivers/log/mtk_log.c		\
 			${MTK_PLAT_SOC}/drivers/pmic/pmic.c		\
 			${MTK_PLAT_SOC}/drivers/spmc/mtspmc.c		\

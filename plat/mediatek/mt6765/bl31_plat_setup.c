@@ -19,6 +19,7 @@
 #include <plat/arm/common/plat_arm.h>
 #include <plat/common/platform.h>
 
+#include <emi_mpu.h>
 #include <mcucfg.h>
 #include <mtk_boot_tag.h>
 #include <mtk_log.h>
@@ -268,6 +269,7 @@ void bl31_platform_setup(void)
 	mt_timer_init();
 	generic_delay_timer_init();
 
+	emi_mpu_init();
 	mt6765_mcusys_init();
 	spmc_init();
 }

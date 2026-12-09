@@ -93,6 +93,9 @@ Supported features
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
+- EMI MPU protection of the BL31 window (0x47d80000 - 0x47dcffff, region
+  1, locked): only secure accesses from the CPUs are allowed, any other bus
+  master and any non-secure access is rejected by the DRAM controller.
 - SMCCC ``TRNG`` (``TRNG_SUPPORT=1``) and the MediaTek ``GET_RND`` SiP call
   (0xc200026a, read by the Linux ``arm,sec-rng`` driver), both backed by the
   SoC's TRNG.
@@ -114,7 +117,6 @@ Not supported:
 - CPU and cluster power down idle states and ``SYSTEM_SUSPEND``, which need
   the MediaTek SPM firmware and its suspend flows.
 - MediaTek specific SiP calls (DEVAPC, AArch32 kernel boot, ...).
-- EMI MPU protection of the BL31 memory window.
 
 Boot time
 ---------
@@ -142,8 +144,12 @@ The memory map leaves room for a Trusted OS (e.g. Trusty with
 - 0x50000000 - 0x51ffffff (32 MiB) is kept for the BL32 carveout
   (``MTK_BL32_BASE``/``MTK_BL32_SIZE``). BL31 would have to add it to the BL33
   device tree as ``no-map`` reserved memory.
+- The carveout would be protected like the BL31 window, with
+  ``emi_mpu_set_protection()`` on EMI MPU region 0, MediaTek's Trusted OS
+  region on this SoC, allowing secure CPU accesses plus whatever secure
+  DMA masters the BL32 needs.
 - Further work: BL32 entry point information, Group 1 Secure interrupts for
-  the BL32, EMI MPU protection of the carveout and a device unique key.
+  the BL32 and a device unique key.
 
 Building
 --------
