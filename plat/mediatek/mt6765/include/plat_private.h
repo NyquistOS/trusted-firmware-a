@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026, Iscle. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#ifndef PLAT_PRIVATE_H
+#define PLAT_PRIVATE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <arch_helpers.h>
+
+void plat_configure_mmu_el3(void);
+
+void plat_mtk_cci_init(void);
+void plat_mtk_cci_enable(void);
+void plat_mtk_cci_disable(void);
+
+void plat_mtk_enable_scu(u_register_t mpidr);
+void plat_mtk_disable_scu(u_register_t mpidr);
+
+void mt_timer_init(void);
+
+int mt6765_bl33_fdt_create(void *fdt, size_t size, const void *mem_tag,
+			   size_t mem_tag_size);
+
+#endif /* PLAT_PRIVATE_H */

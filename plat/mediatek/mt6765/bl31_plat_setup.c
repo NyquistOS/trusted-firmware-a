@@ -1,0 +1,230 @@
+/*
+ * Copyright (c) 2026, Iscle. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#include <assert.h>
+#include <string.h>
+
+#include <arch_helpers.h>
+#include <common/bl_common.h>
+#include <common/debug.h>
+#include <drivers/arm/gic.h>
+#include <drivers/console.h>
+#include <drivers/delay_timer.h>
+#include <drivers/generic_delay_timer.h>
+#include <drivers/ti/uart/uart_16550.h>
+#include <lib/mmio.h>
+#include <plat/arm/common/plat_arm.h>
+#include <plat/common/platform.h>
+
+#include <mcucfg.h>
+#include <mtk_boot_tag.h>
+#include <mtspmc.h>
+#include <plat_private.h>
+#include <platform_def.h>
+#include <rgu.h>
+
+static entry_point_info_t bl33_ep_info;
+
+/* Physical address of the preloader's struct mtk_bl_param */
+static uintptr_t mtk_bl_param_addr;
+
+static const uintptr_t gicr_frames[] = {
+	MT_GIC_RDIST_BASE,
+	0U
+};
+
+/*
+ * Look up a boot tag. The list lives in the preloader handoff buffer, which
+ * is mapped read-only; nothing outside of it is ever dereferenced.
+ */
+static const void *mtk_find_boot_tag(uintptr_t list, uint32_t tag,
+				     size_t *payload_size)
+{
+	const uintptr_t end = MTK_PL_BOOTARG_BASE + MTK_PL_BOOTARG_SIZE;
+	struct mtk_boot_tag_header hdr;
+	uintptr_t p = list;
+
+	if ((p < MTK_PL_BOOTARG_BASE) || (p >= end)) {
+		return NULL;
+	}
+
+	while ((end - p) >= sizeof(hdr)) {
+		size_t len;
+
+		(void)memcpy(&hdr, (const void *)p, sizeof(hdr));
+		len = (size_t)hdr.size * 4U;
+		if ((len < sizeof(hdr)) || (len > (end - p))) {
+			return NULL;
+		}
+
+		if (hdr.tag == tag) {
+			*payload_size = len - sizeof(hdr);
+			return (const void *)(p + sizeof(hdr));
+		}
+
+		p += len;
+	}
+
+	return NULL;
+}
+
+static uint32_t mtk_bl33_spsr(void)
+{
+	unsigned int el = el_implemented(2) != EL_IMPL_NONE ? MODE_EL2 :
+							      MODE_EL1;
+
+	return SPSR_64(el, MODE_SP_ELX, DISABLE_ALL_EXCEPTIONS);
+}
+
+/*
+ * Fill in the BL33 entry point from the preloader handoff and build its
+ * device tree. Returns non-zero if BL33 must not be started.
+ */
+static int mtk_parse_preloader_handoff(void)
+{
+	struct mtk_bl_param param;
+	struct mtk_boot_tag_gz_info gz;
+	const void *tag;
+	size_t size;
+	uintptr_t list, bl33;
+	int ret;
+
+	if ((mtk_bl_param_addr < MTK_PL_BOOTARG_BASE) ||
+	    ((mtk_bl_param_addr + sizeof(param)) >
+	     (MTK_PL_BOOTARG_BASE + MTK_PL_BOOTARG_SIZE))) {
+		ERROR("Invalid preloader parameter address 0x%lx\n",
+		      mtk_bl_param_addr);
+		return -1;
+	}
+
+	(void)memcpy(&param, (const void *)mtk_bl_param_addr, sizeof(param));
+	list = (uintptr_t)(uint32_t)param.bootarg_loc;
+	bl33 = (uintptr_t)(uint32_t)param.bl33_start_addr;
+
+	/*
+	 * When the preloader also loaded GenieZone it passes the GZ entry as
+	 * BL33. GZ is not used: enter the real BL33 directly at EL2.
+	 */
+	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_GZ_INFO, &size);
+	if ((tag != NULL) && (size >= sizeof(gz))) {
+		(void)memcpy(&gz, tag, sizeof(gz));
+		if (gz.lk_addr != 0U) {
+			bl33 = gz.lk_addr;
+		}
+	}
+
+	if ((bl33 < DRAM_BASE) ||
+	    ((bl33 >= TZRAM_BASE) && (bl33 < (TZRAM_BASE + TZRAM_SIZE)))) {
+		ERROR("Invalid BL33 entry point 0x%lx\n", bl33);
+		return -1;
+	}
+
+	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_MEM, &size);
+	if (tag == NULL) {
+		ERROR("No BOOT_TAG_MEM from the preloader\n");
+		return -1;
+	}
+
+	ret = mt6765_bl33_fdt_create((void *)MTK_BL33_FDT_BASE,
+				     MTK_BL33_FDT_SIZE, tag, size);
+	if (ret != 0) {
+		ERROR("Cannot create the BL33 device tree (%d)\n", ret);
+		return -1;
+	}
+
+	bl33_ep_info.pc = bl33;
+	bl33_ep_info.spsr = mtk_bl33_spsr();
+	bl33_ep_info.args.arg0 = MTK_BL33_FDT_BASE;
+
+	return 0;
+}
+
+void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
+				u_register_t arg2, u_register_t arg3)
+{
+#if MT6765_CONSOLE
+	static console_t console;
+
+	console_16550_register(UART0_BASE, UART_CLOCK, UART_BAUDRATE, &console);
+#endif
+
+	/* The preloader runs in AArch32: the upper halves are UNKNOWN */
+	mtk_bl_param_addr = (uintptr_t)(uint32_t)arg0;
+
+	SET_PARAM_HEAD(&bl33_ep_info, PARAM_EP, VERSION_1, 0);
+	SET_SECURITY_STATE(bl33_ep_info.h.attr, NON_SECURE);
+
+	gic_set_gicr_frames(gicr_frames);
+}
+
+/* The redistributors need no platform setup before they are woken up */
+void plat_gic_pre_pcpu_init(unsigned int cpu_idx)
+{
+}
+
+void bl31_plat_arch_setup(void)
+{
+	plat_mtk_cci_init();
+	plat_mtk_cci_enable();
+	plat_mtk_enable_scu(read_mpidr());
+
+	plat_configure_mmu_el3();
+}
+
+static void mt6765_mcusys_init(void)
+{
+	unsigned int i;
+
+	/* Let the normal world program the interrupt polarity inverters */
+	for (i = 0U; i < MCUCFG_NR_INT_POL_CTL; i++) {
+		mmio_write_32(MCUCFG_SEC_POL_CTL_EN0 + (i * 4U), 0U);
+	}
+
+	/* Route SPIs with the GIC's own 1-of-N logic over all 8 CPUs */
+	mmio_clrsetbits_32(MCUCFG_GIC_INT_MASK,
+			   GIC500_ACTIVE_SEL_MASK | GIC500_ACTIVE_CPU_MASK,
+			   U(0xff) << GIC500_ACTIVE_CPU_SHIFT);
+
+	/* MCUSYS write FIFO towards the EMI, enabled by the stock firmware */
+	mmio_write_32(MCUCFG_EMI_WFIFO, MCUCFG_EMI_WFIFO_EN);
+}
+
+void bl31_platform_setup(void)
+{
+	mt_timer_init();
+	generic_delay_timer_init();
+
+	mt6765_mcusys_init();
+	spmc_init();
+
+	if (mtk_parse_preloader_handoff() != 0) {
+		panic();
+	}
+}
+
+void bl31_plat_runtime_setup(void)
+{
+	/*
+	 * The preloader leaves the watchdog running (10 s). Kick it once so
+	 * BL33 gets the full period to take it over.
+	 */
+	rgu_wdt_kick();
+
+#if MT6765_CONSOLE
+	console_switch_state(CONSOLE_FLAG_RUNTIME);
+#endif
+}
+
+entry_point_info_t *bl31_plat_get_next_image_ep_info(uint32_t type)
+{
+	assert(sec_state_is_valid(type));
+
+	if (type == NON_SECURE) {
+		return &bl33_ep_info;
+	}
+
+	return NULL;
+}

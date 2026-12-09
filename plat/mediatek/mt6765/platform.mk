@@ -1,0 +1,69 @@
+#
+# Copyright (c) 2026, Iscle. All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+
+MTK_PLAT	:=	plat/mediatek
+MTK_PLAT_SOC	:=	${MTK_PLAT}/${PLAT}
+
+# Register UART0 (0x11002000) as console. Off by default: the device has no
+# accessible UART and printing slows the boot down.
+MT6765_CONSOLE	?=	0
+$(eval $(call assert_boolean,MT6765_CONSOLE))
+$(eval $(call add_define,MT6765_CONSOLE))
+
+include lib/libfdt/libfdt.mk
+include lib/xlat_tables_v2/xlat_tables.mk
+
+USE_GIC_DRIVER		:=	3
+
+PLAT_INCLUDES	:=	-I${MTK_PLAT}/common/				\
+			-I${MTK_PLAT}/include/				\
+			-I${MTK_PLAT_SOC}/drivers/pmic/			\
+			-I${MTK_PLAT_SOC}/drivers/spmc/			\
+			-I${MTK_PLAT_SOC}/drivers/wdt/			\
+			-I${MTK_PLAT_SOC}/include/
+
+PLAT_BL_COMMON_SOURCES	:=	${XLAT_TABLES_LIB_SRCS}			\
+				plat/common/aarch64/crash_console_helpers.S \
+				plat/common/plat_psci_common.c
+
+BL31_SOURCES	+=	common/fdt_fixup.c				\
+			common/fdt_wrappers.c				\
+			drivers/arm/cci/cci.c				\
+			drivers/delay_timer/delay_timer.c		\
+			drivers/delay_timer/generic_delay_timer.c	\
+			lib/cpus/aarch64/cortex_a53.S			\
+			${MTK_PLAT}/drivers/pmic_wrap/pmic_wrap_init.c	\
+			${MTK_PLAT_SOC}/aarch64/plat_helpers.S		\
+			${MTK_PLAT_SOC}/aarch64/platform_common.c	\
+			${MTK_PLAT_SOC}/bl31_plat_setup.c		\
+			${MTK_PLAT_SOC}/drivers/pmic/pmic.c		\
+			${MTK_PLAT_SOC}/drivers/spmc/mtspmc.c		\
+			${MTK_PLAT_SOC}/drivers/timer/mt_timer.c	\
+			${MTK_PLAT_SOC}/drivers/wdt/rgu.c		\
+			${MTK_PLAT_SOC}/plat_fdt.c			\
+			${MTK_PLAT_SOC}/plat_pm.c			\
+			${MTK_PLAT_SOC}/plat_topology.c
+
+ifeq (${MT6765_CONSOLE},1)
+BL31_SOURCES	+=	drivers/ti/uart/aarch64/16550_console.S
+endif
+
+# The stock preloader enters BL31 through a warm reset of CPU0 straight
+# into AArch64 EL3, with x0 pointing at its parameters.
+RESET_TO_BL31			:=	1
+PROGRAMMABLE_RESET_ADDRESS	:=	1
+COLD_BOOT_SINGLE_CPU		:=	1
+
+SEPARATE_CODE_AND_RODATA	:=	1
+
+# Cortex-A53 errata with a CPU or toolchain workaround
+ERRATA_A53_826319	:=	1
+ERRATA_A53_835769	:=	1
+ERRATA_A53_836870	:=	1
+ERRATA_A53_843419	:=	1
+ERRATA_A53_855873	:=	1
+ERRATA_A53_1530924	:=	1
+
