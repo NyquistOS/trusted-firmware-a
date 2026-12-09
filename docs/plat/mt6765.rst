@@ -81,6 +81,54 @@ BL31 maps the buffer as non-cacheable memory, so readers must not access it
 through a cacheable mapping without invalidating it first. BL31 never reads
 back anything from the buffer.
 
+SPM firmware
+~~~~~~~~~~~~
+
+The SPM runs system suspend (and, in MediaTek's software, the SoC idle
+states) on its PCM microcontroller, with firmware from the ``spmfw``
+partition. BL33 hands the partition to BL31, as MediaTek's LK did:
+
+- ``x0`` = 0xc200022a (``SPM_ARGS``; 0x8200022a is also accepted), ``x1`` =
+  1 (``SPMFW_INIT``), ``x2`` = physical address of the partition payload,
+  that is what follows its 512-byte header (4-byte aligned, in DRAM, outside
+  the BL31 window), ``x3`` = its size (1 - 0x10000 bytes).
+- Returns 0, -1 (bad parameters, bad payload or the PCM did not start), -2
+  (no image for this DRAM type) or -4 (no longer accepted).
+- The call is accepted once, and only until the OS could make it: the first
+  other SPM SiP call, ``CPU_ON``, ``CPU_SUSPEND`` or ``SYSTEM_SUSPEND`` closes
+  the window, and BL33 without firmware should close it with ``x2`` = ``x3``
+  = 0. The payload is not authenticated: it is trusted as much as BL33.
+
+The payload is a list of images, each behind a 66-byte header (``u32``
+magic 0x53504d32 "SPM2", ``u32`` size, 58-byte NUL terminated name), and the
+list ends at the first header without the magic. An image holds a ``u16``
+count of 32-bit code words, the code, MediaTek's 72-byte ``pcm_desc`` tail
+(code size and event vectors) and a version string. BL31 picks the image for
+the DRAM type and data rate of the preloader's ``BOOT_TAG_EMI_INFO``
+(``pcm_allinone_lp4_term_3200.bin``, ``pcm_allinone_lp4_3200.bin`` for
+LPDDR4X, ``pcm_allinone_lp3_1866.bin``, and the 2400 Mbps variants), checks
+its bounds, copies its code to 0x47dc0000 and starts the PCM on it in
+MediaTek's common scenario, with Vcore DVFS disabled. As in MediaTek's BL31
+the firmware then keeps running: suspend only reprograms the SPM.
+
+System suspend
+~~~~~~~~~~~~~~
+
+Once the SPM firmware runs, system suspend is entered either with PSCI
+``SYSTEM_SUSPEND`` or, by the vendor Linux SPM driver, with ``CPU_SUSPEND``
+0x01010005 (power down to the cluster level, StateID 5, the ``suspend`` idle
+state of MediaTek's device trees) from the last CPU on. BL31 takes the
+cluster out of coherency, powers down any other cluster that has no CPU on,
+saves the GIC, programs MediaTek's suspend scenario (wake-up sources,
+resource requests, PCM timer and watchdog, all as in MediaTek's BL31) and
+sends the PCM a wake-up event. The firmware powers down the CPU, MCUSYS and
+the infra once the CPU is in WFI, and resets the CPU into BL31 on a wake-up
+event (keypad, EINT, system timer, USB, modem, CONNSYS, SCP, SSPM).
+BL31 then restores the GIC and the MCUSYS settings, records the wake-up
+events in ``SPM_SW_RSV_0`` for the OS and stops the PCM watchdog.
+
+Without the firmware ``SYSTEM_SUSPEND`` is denied and StateID 5 rejected.
+
 Supported features
 ------------------
 
@@ -105,8 +153,21 @@ Supported features
   cluster's last CPU is off, and MediaTek uses no hardware cluster auto power
   down on this SoC, so without that SiP call (e.g. with another OS) clusters
   stay powered while all their CPUs are off.
-- PSCI ``CPU_SUSPEND`` to CPU standby (WFI) only, with a StateID of 0 or 1
-  (``arm,psci-suspend-param = <0x1>``, as in MediaTek's device trees).
+- PSCI ``CPU_SUSPEND`` to CPU standby (WFI), with a StateID of 0 or 1
+  (``arm,psci-suspend-param = <0x1>``, as in MediaTek's device trees), and to
+  system suspend (0x01010005, see above).
+- PSCI ``SYSTEM_SUSPEND`` through the SPM firmware, see above.
+- The MediaTek SPM SiP calls that the vendor Linux SPM driver makes for
+  system suspend: ``SUSPEND_ARGS`` (0xc2000220), ``FIRMWARE_STATUS``
+  (0xc2000221), ``IRQ0_HANDLER`` (0xc2000222), ``AP_MDSRC_REQ``
+  (0xc2000223), ``PWR_CTRL_ARGS`` and ``GET_PWR_CTRL_ARGS`` (0xc2000224,
+  0xc200022b; suspend scenario, PCM flags, timer, wake-up sources, watchdog
+  and resource request fields only) and ``SPM_ARGS`` (0xc200022a) commands
+  ``SPMFW_IDX`` (only compared with BL31's choice), ``SPMFW_INIT``,
+  ``PCM_WDT`` (also stops the TOPRGU watchdog meanwhile) and the IRQ
+  commands. Edge triggered interrupts that woke the system are set pending
+  again on request; the ``IRQ_SMC_BACKUP`` and ``IRQ_SMC_RESTORE`` commands
+  do nothing, as BL31 does not drive the SYS_CIRQ controller.
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
 - MediaTek SiP service (call count, UID, revision) and SMCCC ``SOC_ID``.
@@ -132,32 +193,41 @@ MCUSYS settings applied at boot, as MediaTek's BL31 does:
 
 Not supported:
 
-- CPU and cluster power down idle states. A CPU or cluster powered down in
-  idle has to be powered up again on a wake-up interrupt, which on this SoC
-  only the SSPM firmware does (MediaTek's "MCDI"). The SSPM is loaded and
-  started by the preloader, but its interface is undocumented and is driven
-  both by BL31 and by a vendor Linux driver (``mcdi``), and a CPU left in
-  WFI with its GIC CPU interface asleep would hang. ``CPU_SUSPEND`` requests
-  for these states (MediaTek's StateID 1, at power levels 0 and 1) fail with
+- CPU and cluster power down idle states (MediaTek's "MCDI", StateID 1 at
+  power levels 0 and 1). A CPU or cluster powered down in idle is powered
+  up again on a wake-up interrupt by the SSPM firmware, which the preloader
+  loads. BL31's part is known from MediaTek's BL31 (keep the SPMC from
+  powering the CPU down itself, then enable the SSPM's STANDBYWFI interrupt
+  for the CPU in ``SSPM_CFGREG_ACAO_INT_SET``; for a cluster, write 1, then
+  0 on resume, to its ``ATF_ACTION_DONE`` word of SSPM mailbox 3), but the
+  power sequencing itself happens in the SSPM firmware, of which only a
+  binary is available, against requests from the vendor Linux ``mcdi``
+  driver over its own mailbox. That driver is also the only caller of the
+  SoC idle states below, so MCDI cannot be enabled on its own, and a CPU the
+  SSPM fails to wake hangs the system. What would unblock it: the source or
+  a disassembly of the MCDI handler of ``sspm.img``, or traces of the stock
+  firmware on the device, confirming how the SSPM treats a CPU woken before
+  it is powered down and when it expects the cluster acknowledgement.
+  ``CPU_SUSPEND`` requests for these states fail with
   ``INVALID_PARAMETERS`` without the CPU sleeping, so the OS should not use
   them: the vendor ``mcdi`` driver retries them from its idle loop instead of
   falling back to WFI.
-- The SoC idle states (SODI, SODI3, deep idle) and system suspend (StateIDs 2
-  to 5, and ``SYSTEM_SUSPEND``). They are run by the SPM PCM firmware, from
-  the ``spmfw`` partition, which MediaTek's LK, not the preloader, loads into
-  DRAM and hands to BL31 with a SiP call accepted only from LK. BL31 would
-  also need the DRAM type dependent firmware selection, the SPM power
-  control, wake-up source and PMIC wrapper tables, the SPM SiP calls of the
-  vendor Linux driver, and a BL33 that loads the firmware.
+- The SoC idle states (SODI, SODI3, deep idle: StateIDs 2 to 4). They run on
+  the SPM firmware like suspend, but the vendor kernel only enters them from
+  the ``mcdi`` driver, above.
 - The other MediaTek SiP calls made by the vendor Linux kernel of this
   board. They return ``SMC_UNK``, which every caller tolerates:
 
-  - SPM calls (0xc2000220 - 0xc200022d): suspend and SoC idle parameters,
-    SPM firmware status and interrupt helpers, for the SPM firmware flows
-    above. Without them the vendor SPM driver refuses system suspend and the
-    SoC idle states.
+  - The other SPM calls (``LEGACY_SLEEP``, ``VCOREFS_ARGS``, the SoC idle
+    calls, ``CHECK_SECURE_CG``, and the ``SPM_ARGS`` suspend and SoC idle
+    commands): only used for the SoC idle states, for suspend without CPU
+    power down, which MediaTek's BL31 does not implement either, or for
+    debugging.
   - ``VCOREFS_CONTROL`` (0xc2000506): Vcore DVFS through the DVFSRC, which
-    also runs on the SPM firmware. Vcore DVFS stays disabled.
+    also runs on the SPM firmware. Vcore DVFS stays disabled, and the Linux
+    DVFSRC driver then runs without it. The Vcore voltage binning from the
+    eFuses that MediaTek's BL31 applies when the DVFSRC driver starts is not
+    applied either.
   - ``EMIMPU_CONTROL`` (0xc200050b): lets the normal world set and clear EMI
     MPU regions, which would undo the protection of BL31 and of a future
     Trusted OS. Failures are only logged by the callers.
