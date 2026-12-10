@@ -9,7 +9,7 @@
 
 #include <lib/utils_def.h>
 
-#define MTK_PLAT_SIP_NUM_CALLS		U(20)
+#define MTK_PLAT_SIP_NUM_CALLS		U(22)
 
 /*
  * CPU hotplug, made by the vendor Linux CPU hotplug driver from a surviving
@@ -94,5 +94,23 @@
 #define SPM_ARGS_IRQ_SMC_SET_WAKEUP_SOURCES	U(11)
 #define SPM_ARGS_IRQ_SMC_BACKUP			U(12)
 #define SPM_ARGS_IRQ_SMC_RESTORE		U(13)
+
+/*
+ * Vcore DVFS, made by the Linux DVFSRC driver (mtk-dvfsrc) when it probes,
+ * x1 the command:
+ * - INIT (x2 flags: bit 0 keeps Vcore scaling off, bit 1 DRAM frequency
+ *   scaling; x3 Vcore mode: 0 nominal, 1 high, 2 low, 3 aging margin) sets
+ *   the DVFSRC up and holds it at its top level. Returns 0 and the index of
+ *   the SPM firmware (SPM_ARGS_SPMFW_IDX, the DRAM type) in x1, -1 for a bad
+ *   Vcore mode or if the PCM could not take the new scenario, -2 without the
+ *   SPM firmware or with the DVFSRC clock gated;
+ * - START releases the hold. Returns 0, or -2 before INIT.
+ * Other commands return -2.
+ */
+#define MTK_SIP_VCOREFS_CONTROL_AARCH32		U(0x82000506)
+#define MTK_SIP_VCOREFS_CONTROL_AARCH64		U(0xc2000506)
+
+#define VCOREFS_CMD_INIT			U(0)
+#define VCOREFS_CMD_START			U(1)
 
 #endif /* PLAT_SIP_CALLS_H */

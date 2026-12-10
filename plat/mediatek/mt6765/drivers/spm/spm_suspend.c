@@ -275,8 +275,13 @@ void spm_suspend(void)
 	const uint32_t dvfs_flags = SPM_FLAG_DIS_VCORE_DVS |
 				    SPM_FLAG_DIS_VCORE_DFS;
 
-	/* Vcore DVFS stays disabled, MC-DSR is never used */
-	ctrl->pcm_flags |= dvfs_flags;
+	/*
+	 * Vcore DVFS as in the common scenario, which the firmware returns to
+	 * on resume: disabled until the OS DVFSRC driver starts it. MC-DSR is
+	 * never used.
+	 */
+	ctrl->pcm_flags = (ctrl->pcm_flags & ~dvfs_flags) |
+			  (spm_common_pcm_flags() & dvfs_flags);
 	ctrl->pcm_flags1 |= SPM_FLAG1_DISABLE_MCDSR;
 
 	spm_set_cpu_status(plat_my_core_pos());

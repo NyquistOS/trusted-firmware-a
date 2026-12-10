@@ -86,8 +86,11 @@ static const struct {
 #define MT6357_BUCK_VPROC_CON0		U(0x1488)
 #define MT6357_LDO_VSRAM_PROC_CON0	U(0x19b2)
 
-/* Vcore selector: 518.75 mV + n * 6.25 mV, rounded up */
-#define MT6357_VCORE_SEL(uv)		(((uv) - U(518750) + U(6249)) / U(6250))
+/* Vcore selector: 518.75 mV + n * 6.25 mV, rounded up, 7 bits */
+#define MT6357_VCORE_MIN_UV		U(518750)
+#define MT6357_VCORE_MAX_UV		(MT6357_VCORE_MIN_UV + (U(127) * U(6250)))
+#define MT6357_VCORE_SEL(uv)		(((uv) - MT6357_VCORE_MIN_UV + U(6249)) / \
+					 U(6250))
 
 static const struct {
 	uint16_t addr;
@@ -113,9 +116,10 @@ static const struct {
 
 /*
  * Scenario the PCM runs between low power requests, MediaTek's "vcorefs"
- * one, with Vcore DVFS disabled.
+ * one. Vcore DVFS stays disabled until the OS DVFSRC driver starts it (see
+ * spm_vcorefs.c).
  */
-static const struct pwr_ctrl spm_common_ctrl = {
+static struct pwr_ctrl spm_common_ctrl = {
 	.pcm_flags = SPM_FLAG_RUN_COMMON_SCENARIO | SPM_FLAG_DIS_VCORE_DVS |
 		     SPM_FLAG_DIS_VCORE_DFS | SPM_FLAG_DISABLE_MMSYS_DVFS,
 	.pcm_flags1 = SPM_FLAG1_DISABLE_MCDSR,
@@ -163,6 +167,13 @@ int spm_fw_index(void)
 	return spm_fw_idx;
 }
 
+uint32_t spm_dram_type(void)
+{
+	assert(spm_fw_idx >= 0);
+
+	return spm_fw_images[spm_fw_idx].dram_type;
+}
+
 uint32_t spm_fw_status(void)
 {
 	if (!spm_fw_loaded) {
@@ -171,6 +182,22 @@ uint32_t spm_fw_status(void)
 
 	return (mmio_read_32(PCM_REG15_DATA) != 0U) ? SPM_FW_STATUS_RUNNING :
 						     SPM_FW_STATUS_LOADED;
+}
+
+uint32_t spm_common_pcm_flags(void)
+{
+	return spm_common_ctrl.pcm_flags;
+}
+
+void spm_set_vcore_cmd(unsigned int cmd, uint32_t uv)
+{
+	assert(cmd < ARRAY_SIZE(spm_pmic_wrap_cmds));
+	assert(spm_pmic_wrap_cmds[cmd].addr == MT6357_BUCK_VCORE_ELR0);
+	assert((uv >= MT6357_VCORE_MIN_UV) && (uv <= MT6357_VCORE_MAX_UV));
+
+	mmio_write_32(SPM_DVFS_CMD(cmd),
+		      ((uint32_t)MT6357_BUCK_VCORE_ELR0 << 16) |
+		      MT6357_VCORE_SEL(uv));
 }
 
 void spm_set_cpu_status(unsigned int cpu)
@@ -478,6 +505,29 @@ static int spm_start_pcm(void)
 	spm_set_wakeup_event(&spm_common_ctrl);
 
 	return spm_kick_pcm_to_run(&spm_common_ctrl);
+}
+
+/*
+ * Switch the common scenario to new PCM flags, with spm_lock held. The
+ * running firmware picks them up on a CPU wake-up event; if the PCM stopped,
+ * it is started again on the firmware.
+ */
+int spm_set_common_pcm_flags(uint32_t pcm_flags)
+{
+	assert(spm_fw_loaded);
+
+	spm_common_ctrl.pcm_flags = pcm_flags;
+
+	if (mmio_read_32(PCM_REG15_DATA) == 0U) {
+		WARN("SPM: PCM stopped, restarting it\n");
+		return spm_start_pcm();
+	}
+
+	spm_set_power_control(&spm_common_ctrl);
+	spm_set_pcm_flags(&spm_common_ctrl);
+	spm_send_cpu_wakeup_event();
+
+	return 0;
 }
 
 /*

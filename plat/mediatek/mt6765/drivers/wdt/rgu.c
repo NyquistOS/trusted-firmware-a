@@ -64,6 +64,25 @@ void rgu_resume_notify(void)
 	rgu_wdt_kick();
 }
 
+/*
+ * Now that the DVFSRC runs, make the watchdog pause it before a reset and
+ * wait for it to acknowledge, which the preloader checks when it keeps the
+ * DRAM content over the reset (DDR reserve mode), and latch its state for the
+ * next boot. As in MediaTek's BL31, this is never undone.
+ */
+void rgu_enable_dvfsrc(void)
+{
+	uint32_t val;
+
+	val = mmio_read_32(RGU_WDT_DEBUG_CTL2) & ~RGU_WDT_KEY_MASK;
+	mmio_write_32(RGU_WDT_DEBUG_CTL2, val | RGU_WDT_DEBUG_CTL2_DVFSRC_EN |
+		      RGU_WDT_DEBUG_CTL2_KEY);
+
+	val = mmio_read_32(RGU_WDT_LATCH_CTL) & ~RGU_WDT_KEY_MASK;
+	mmio_write_32(RGU_WDT_LATCH_CTL, val | RGU_WDT_LATCH_CTL_DVFSRC |
+		      RGU_WDT_LATCH_CTL_KEY);
+}
+
 void __dead2 rgu_sw_reset(void)
 {
 	uint32_t mode;

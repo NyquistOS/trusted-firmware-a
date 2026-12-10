@@ -17,8 +17,10 @@
 #define RGU_WDT_NONRST_REG		(RGU_BASE + U(0x20))
 #define RGU_WDT_NONRST_REG2		(RGU_BASE + U(0x24))
 #define RGU_WDT_REQ_MODE		(RGU_BASE + U(0x30))
+#define RGU_WDT_LATCH_CTL		(RGU_BASE + U(0x44))
 #define RGU_WDT_SYSDBG_DEG_EN1		(RGU_BASE + U(0x88))
 #define RGU_WDT_SYSDBG_DEG_EN2		(RGU_BASE + U(0x8c))
+#define RGU_WDT_DEBUG_CTL2		(RGU_BASE + U(0xa0))
 
 #define RGU_WDT_MODE_KEY		U(0x22000000)
 #define RGU_WDT_MODE_KEY_MASK		U(0xff000000)
@@ -35,6 +37,14 @@
 #define RGU_WDT_REQ_MODE_KEY		U(0x33000000)
 #define RGU_WDT_REQ_MODE_SYSRST		BIT_32(3)
 
+#define RGU_WDT_LATCH_CTL_KEY		U(0x95000000)
+#define RGU_WDT_LATCH_CTL_DVFSRC	BIT_32(13)
+
+#define RGU_WDT_DEBUG_CTL2_KEY		U(0x55000000)
+#define RGU_WDT_DEBUG_CTL2_DVFSRC_EN	BIT_32(9)
+
+#define RGU_WDT_KEY_MASK		U(0xff000000)
+
 #define RGU_WDT_REBOOT_MODE_MASK	U(0xf)
 #define RGU_WDT_BYPASS_PWR_KEY		BIT_32(13)
 #define RGU_WDT_SUSPEND_DIS		BIT_32(14)
@@ -43,6 +53,7 @@ void rgu_wdt_kick(void);
 void rgu_disable_sysrst_request(void);
 void rgu_suspend_notify(void);
 void rgu_resume_notify(void);
+void rgu_enable_dvfsrc(void);
 void __dead2 rgu_sw_reset(void);
 
 #endif /* RGU_H */

@@ -66,6 +66,11 @@ int spm_fw_load(uintptr_t addr, size_t size);
 void spm_fw_lock(void);
 uint32_t spm_fw_status(void);
 int spm_fw_index(void);
+uint32_t spm_dram_type(void);
+
+uint32_t spm_common_pcm_flags(void);
+int spm_set_common_pcm_flags(uint32_t pcm_flags);
+void spm_set_vcore_cmd(unsigned int cmd, uint32_t uv);
 
 void spm_lock_get(void);
 void spm_lock_release(void);

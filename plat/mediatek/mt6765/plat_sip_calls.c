@@ -16,6 +16,7 @@
 #include <rng_plat.h>
 #include <spm.h>
 #include <spm_suspend.h>
+#include <spm_vcorefs.h>
 
 static uintptr_t mtk_sip_get_rnd(void *handle, u_register_t magic)
 {
@@ -67,6 +68,29 @@ static uintptr_t mtk_sip_spm_args(void *handle, u_register_t cmd,
 	}
 
 	SMC_RET1(handle, (u_register_t)(long)ret);
+}
+
+static uintptr_t mtk_sip_vcorefs_control(void *handle, u_register_t cmd,
+					 u_register_t x2, u_register_t x3)
+{
+	uint32_t fw_idx = 0U;
+	int ret;
+
+	spm_fw_lock();
+
+	switch (cmd) {
+	case VCOREFS_CMD_INIT:
+		ret = spm_vcorefs_init((uint32_t)x2, (uint32_t)x3, &fw_idx);
+		break;
+	case VCOREFS_CMD_START:
+		ret = spm_vcorefs_start();
+		break;
+	default:
+		ret = MTK_SIP_E_NOT_SUPPORTED;
+		break;
+	}
+
+	SMC_RET2(handle, (u_register_t)(long)ret, fw_idx);
 }
 
 uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
@@ -125,6 +149,9 @@ uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
 	case MTK_SIP_KERNEL_SPM_ARGS_AARCH32:
 	case MTK_SIP_KERNEL_SPM_ARGS_AARCH64:
 		return mtk_sip_spm_args(handle, x1, x2, x3);
+	case MTK_SIP_VCOREFS_CONTROL_AARCH32:
+	case MTK_SIP_VCOREFS_CONTROL_AARCH64:
+		return mtk_sip_vcorefs_control(handle, x1, x2, x3);
 	case MTK_SIP_KERNEL_GET_RND_AARCH32:
 	case MTK_SIP_KERNEL_GET_RND_AARCH64:
 		return mtk_sip_get_rnd(handle, x1);
