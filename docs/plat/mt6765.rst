@@ -108,8 +108,38 @@ the DRAM type and data rate of the preloader's ``BOOT_TAG_EMI_INFO``
 (``pcm_allinone_lp4_term_3200.bin``, ``pcm_allinone_lp4_3200.bin`` for
 LPDDR4X, ``pcm_allinone_lp3_1866.bin``, and the 2400 Mbps variants), checks
 its bounds, copies its code to 0x47dc0000 and starts the PCM on it in
-MediaTek's common scenario, with Vcore DVFS disabled. As in MediaTek's BL31
-the firmware then keeps running: suspend only reprograms the SPM.
+MediaTek's common scenario, with Vcore DVFS disabled until the OS starts it
+(see below). As in MediaTek's BL31 the firmware then keeps running: suspend
+only reprograms the SPM.
+
+Vcore DVFS
+~~~~~~~~~~
+
+The DVFSRC (0x10012000) picks one of 16 levels, each a Vcore level (0 - 3)
+and a DRAM level (0 - 2), from the requests of software, of the bus masters'
+bandwidth and of the modem; the SPM firmware carries the level out. The
+Linux DVFSRC driver (``mtk-dvfsrc``) starts it with the ``VCOREFS_CONTROL``
+SiP call (0xc2000506), with the settings of MediaTek's BL31:
+
+- ``x1`` = 0 (``INIT``), ``x2`` flags (bit 0 keeps Vcore scaling off, bit 1
+  DRAM frequency scaling; 0 from the upstream driver), ``x3`` Vcore mode (0
+  nominal, 1 high, 2 low, 3 aging margin). BL31 sets the Vcore of each level
+  in the PMIC wrapper commands of the firmware from the eFuse binning
+  (nominally 0.65, 0.7 V less the modem margin, 0.7 and 0.8 V), enables
+  Vcore DVFS in the firmware's common scenario, programs the DVFSRC level
+  table, bandwidth thresholds and requests once, makes the watchdog pause
+  the DVFSRC before a reset, and holds the DVFSRC at its top level through
+  ``DVFSRC_SW_BW_4``. Returns 0 and the index of the SPM firmware (0 - 4,
+  the DRAM type) in ``x1``; -1 for a bad Vcore mode or if the PCM could not
+  take the scenario; -2 without the SPM firmware or with the DVFSRC clock
+  (``MODULE_SW_CG_1`` bit 7) gated.
+- ``x1`` = 1 (``START``) releases the hold. Returns 0, or -2 before
+  ``INIT``.
+
+Parts without binning data in the eFuses (``PTPOD0`` blank) keep Vcore
+DVFS disabled, held at the top level, as with MediaTek's BL31. System
+suspend keeps the Vcore DVFS setting of the common scenario. The other
+``VCOREFS_CONTROL`` commands of the vendor kernel return -2.
 
 System suspend
 ~~~~~~~~~~~~~~
@@ -177,6 +207,8 @@ Supported features
   top 64 KiB of the window (0x47dc0000 - 0x47dcffff, region 2, locked) hold
   the SPM firmware: every master may read them, as the SPM fetches its
   firmware from DRAM, but only secure CPU accesses may write them.
+- Vcore DVFS through the DVFSRC and the SPM firmware, started by the
+  ``VCOREFS_CONTROL`` SiP call ``INIT`` and ``START`` commands, see above.
 - SMCCC ``TRNG`` (``TRNG_SUPPORT=1``) and the MediaTek ``GET_RND`` SiP call
   (0xc200026a, read by the Linux ``arm,sec-rng`` driver), both backed by the
   SoC's TRNG.
@@ -223,11 +255,6 @@ Not supported:
     commands): only used for the SoC idle states, for suspend without CPU
     power down, which MediaTek's BL31 does not implement either, or for
     debugging.
-  - ``VCOREFS_CONTROL`` (0xc2000506): Vcore DVFS through the DVFSRC, which
-    also runs on the SPM firmware. Vcore DVFS stays disabled, and the Linux
-    DVFSRC driver then runs without it. The Vcore voltage binning from the
-    eFuses that MediaTek's BL31 applies when the DVFSRC driver starts is not
-    applied either.
   - ``EMIMPU_CONTROL`` (0xc200050b): lets the normal world set and clear EMI
     MPU regions, which would undo the protection of BL31 and of a future
     Trusted OS. Failures are only logged by the callers.
