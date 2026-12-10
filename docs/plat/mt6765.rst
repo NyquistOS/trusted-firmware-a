@@ -271,7 +271,7 @@ Boot time
 
 The port is meant to add as little as possible to the boot time: there is no
 console unless ``MT6765_CONSOLE=1`` is given, BL31 does not wait on any
-hardware during cold boot, and release builds use LTO (about 40 KiB of
+hardware during cold boot, and release builds use LTO (about 62 KiB of
 ``bl31.bin``). GenieZone is still
 read from storage by the stock preloader whenever it is enabled in the
 preloader build.
