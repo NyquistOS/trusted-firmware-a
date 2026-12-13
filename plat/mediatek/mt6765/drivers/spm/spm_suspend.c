@@ -291,8 +291,15 @@ void spm_suspend(void)
 	spm_set_pcm_flags(ctrl);
 	spm_src_req_update(ctrl, spm_suspend_resource_usage);
 
+	/*
+	 * The PCM watchdog guards the sleep in place of the TOPRGU one, as
+	 * the vendor kernel asks for with SPM_ARGS(PCM_WDT): the TOPRGU
+	 * watchdog keeps counting while the system sleeps, and would wake it
+	 * up with its interrupt and then reset it.
+	 */
 	if (!ctrl->wdt_disable) {
 		spm_set_pcm_wdt(true);
+		rgu_suspend_notify();
 	}
 
 	/* Restart the record of the 26 MHz clock off time */
@@ -311,9 +318,11 @@ void spm_suspend_finish(void)
 	spm_clean_after_wakeup();
 
 	/*
-	 * Stop the PCM watchdog, which an OS using SYSTEM_SUSPEND would not
-	 * do. The vendor kernel stops it again with SPM_ARGS(PCM_WDT).
+	 * Give the TOPRGU watchdog back and stop the PCM one, which an OS
+	 * using SYSTEM_SUSPEND would not do. The vendor kernel asks for it
+	 * again with SPM_ARGS(PCM_WDT), which then changes nothing.
 	 */
+	rgu_resume_notify();
 	spm_set_pcm_wdt(false);
 
 	spm_output_wake_reason(&wakesta, "suspend");

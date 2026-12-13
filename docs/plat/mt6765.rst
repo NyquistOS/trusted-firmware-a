@@ -150,12 +150,19 @@ Once the SPM firmware runs, system suspend is entered either with PSCI
 state of MediaTek's device trees) from the last CPU on. BL31 takes the
 cluster out of coherency, powers down any other cluster that has no CPU on,
 saves the GIC, programs MediaTek's suspend scenario (wake-up sources,
-resource requests, PCM timer and watchdog, all as in MediaTek's BL31) and
-sends the PCM a wake-up event. The firmware powers down the CPU, MCUSYS and
-the infra once the CPU is in WFI, and resets the CPU into BL31 on a wake-up
-event (keypad, EINT, system timer, USB, modem, CONNSYS, SCP, SSPM).
+resource requests, PCM timer and watchdog, all as in MediaTek's BL31), stops
+the TOPRGU watchdog, which the PCM watchdog stands in for while the system
+sleeps, and sends the PCM a wake-up event. The firmware powers down the CPU,
+MCUSYS and the infra once the CPU is in WFI, and resets the CPU into BL31 on
+a wake-up event (keypad, EINT, system timer, USB, modem, CONNSYS, SCP, SSPM).
 BL31 then restores the GIC and the MCUSYS settings, records the wake-up
-events in ``SPM_SW_RSV_0`` for the OS and stops the PCM watchdog.
+events in ``SPM_SW_RSV_0`` for the OS, restarts the TOPRGU watchdog if it
+was running and stops the PCM watchdog. Left running, the TOPRGU watchdog
+would wake the system up with its interrupt, at once on every later suspend,
+then reset it: the vendor Linux kernel stops it with ``SPM_ARGS``
+``PCM_WDT`` before suspending, an OS using ``SYSTEM_SUSPEND`` has no such
+call. A ``PCM_WDT`` request and the suspend itself stop and restart the
+watchdog only once.
 
 Without the firmware ``SYSTEM_SUSPEND`` is denied and StateID 5 rejected.
 

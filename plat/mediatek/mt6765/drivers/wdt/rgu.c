@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+#include <stdbool.h>
+
 #include <arch_helpers.h>
 #include <drivers/delay_timer.h>
 #include <lib/mmio.h>
@@ -28,14 +30,29 @@ void rgu_disable_sysrst_request(void)
 }
 
 /*
+ * Whether rgu_suspend_notify() stopped the watchdog for the suspend in
+ * progress. The vendor kernel asks for it with SPM_ARGS(PCM_WDT) before it
+ * suspends, and the suspend itself does it for an OS that only uses PSCI:
+ * only the first request of a suspend stops the watchdog, and only the first
+ * one after it restarts it.
+ */
+static bool rgu_suspend_stopped;
+
+/*
  * Stop the watchdog for system suspend, recording in a register that keeps
  * its value across a watchdog reset whether it was running, as MediaTek's
  * BL31 does: the PCM watchdog takes over while the system sleeps.
  */
 void rgu_suspend_notify(void)
 {
-	uint32_t mode = mmio_read_32(RGU_WDT_MODE) & ~RGU_WDT_MODE_KEY_MASK;
+	uint32_t mode;
 
+	if (rgu_suspend_stopped) {
+		return;
+	}
+	rgu_suspend_stopped = true;
+
+	mode = mmio_read_32(RGU_WDT_MODE) & ~RGU_WDT_MODE_KEY_MASK;
 	if ((mode & RGU_WDT_MODE_ENABLE) != 0U) {
 		mmio_setbits_32(RGU_WDT_NONRST_REG2, RGU_WDT_SUSPEND_DIS);
 	} else {
@@ -51,6 +68,11 @@ void rgu_suspend_notify(void)
 void rgu_resume_notify(void)
 {
 	uint32_t mode;
+
+	if (!rgu_suspend_stopped) {
+		return;
+	}
+	rgu_suspend_stopped = false;
 
 	if ((mmio_read_32(RGU_WDT_NONRST_REG2) & RGU_WDT_SUSPEND_DIS) == 0U) {
 		return;
