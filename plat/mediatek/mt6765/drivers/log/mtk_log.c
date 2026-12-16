@@ -27,16 +27,21 @@ static struct {
 	uint8_t *ring;
 	uint32_t size;
 	uint32_t wr;
+	uint32_t total;
 } mtk_log;
 
 static int mtk_log_putc(int c, console_t *console)
 {
 	mtk_log.ring[mtk_log.wr] = (uint8_t)c;
 	mtk_log.wr = (mtk_log.wr + 1U) % mtk_log.size;
+	if (mtk_log.total != UINT32_MAX) {
+		mtk_log.total++;
+	}
 
 	/* The character must be visible before the new write offset */
 	dmbst();
 	mtk_log.ctrl->write_offset = mtk_log.wr;
+	mtk_log.ctrl->total_write_count = mtk_log.total;
 
 	return c;
 }
@@ -70,6 +75,7 @@ int mtk_log_register(uintptr_t base, size_t size)
 	mtk_log.ring = (uint8_t *)(base + MTK_LOG_CTRL_SIZE);
 	mtk_log.size = (uint32_t)(size - MTK_LOG_CTRL_SIZE);
 	mtk_log.wr = 0U;
+	mtk_log.total = 0U;
 
 	zeromem(mtk_log.ctrl, MTK_LOG_CTRL_SIZE);
 	mtk_log.ctrl->log_addr = base + MTK_LOG_CTRL_SIZE;

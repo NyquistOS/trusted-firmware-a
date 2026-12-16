@@ -15,9 +15,11 @@
 /*
  * BL31 log buffer in DRAM, in the layout read by MediaTek's Linux
  * "mediatek,atf_logger" driver: a control block followed by a ring buffer
- * of characters. BL31 writes the ring buffer and write_offset; the reader
- * consumes characters up to write_offset and stores its own position in
- * read_offset. BL31 never reads anything back from the buffer.
+ * of characters. BL31 writes the ring buffer, write_offset and
+ * total_write_count; the reader consumes characters up to write_offset and
+ * stores its own position in read_offset. total_write_count greater than
+ * write_offset tells a reader that the ring has wrapped, since the ring is
+ * not cleared at boot. BL31 never reads anything back from the buffer.
  */
 #define MTK_LOG_CTRL_SIZE	U(512)
 #define MTK_LOG_MIN_SIZE	(MTK_LOG_CTRL_SIZE + U(0x1000))
@@ -30,7 +32,7 @@ struct mtk_log_ctrl {
 	uint32_t read_offset;		/* owned by the reader */
 	uint64_t crash_log_addr;	/* not used, 0 */
 	uint64_t crash_log_size;	/* not used, 0 */
-	uint32_t total_write_count;	/* not used, 0 */
+	uint32_t total_write_count;	/* characters written, saturating */
 	uint32_t crash_flag;		/* not used, 0 */
 };
 
