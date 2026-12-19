@@ -148,9 +148,10 @@ Once the SPM firmware runs, system suspend is entered either with PSCI
 ``SYSTEM_SUSPEND`` or, by the vendor Linux SPM driver, with ``CPU_SUSPEND``
 0x01010005 (power down to the cluster level, StateID 5, the ``suspend`` idle
 state of MediaTek's device trees) from the last CPU on. BL31 takes the
-cluster out of coherency, powers down any other cluster that has no CPU on,
-saves the GIC, programs MediaTek's suspend scenario (wake-up sources,
-resource requests, PCM timer and watchdog, all as in MediaTek's BL31), stops
+cluster out of coherency, powers down the other CPUs that still have power
+and any other cluster with no CPU on, saves the GIC, programs MediaTek's
+suspend scenario (wake-up sources, resource requests, PCM timer and
+watchdog, all as in MediaTek's BL31), stops
 the TOPRGU watchdog, which the PCM watchdog stands in for while the system
 sleeps, and sends the PCM a wake-up event. The firmware powers down the CPU,
 MCUSYS and the infra once the CPU is in WFI, and resets the CPU into BL31 on
@@ -173,23 +174,25 @@ Supported features
   are Group 1 Non-secure.
 - Generic timer at 13 MHz, fed by the CPUXGPT counter, which BL31 configures.
 - PSCI ``CPU_ON`` and ``CPU_OFF`` on both clusters through the SPM CPU power
-  controller (SPMC). A CPU being turned off is removed from coherency and
-  powered down by the SPMC once it reaches WFI. When it is the last CPU of
-  its cluster, the cluster leaves the coherency domain with its L2 cleaned.
-- Cluster power down on request of another CPU, through the MediaTek
-  ``POWER_DOWN_CLUSTER`` SiP call (0xc2000210, cluster number in ``x1``),
-  which the vendor Linux CPU hotplug driver (``mtk_cpuhp``) makes once a
-  cluster has no CPU online, as with MediaTek's own BL31. BL31 refuses it for
-  the caller's own cluster and for a cluster that still has a CPU powered.
-  ``CPU_ON`` powers the cluster up again. ``POWER_DOWN_CORE`` (0xc2000212)
-  waits for a CPU that was turned off to be powered down.
-
-  A cluster cannot power itself down: the bus between the cluster and the
-  infra must be blocked before its power is removed, and this also cuts its
-  CPUs off from the SPM. PSCI has no point at which another CPU runs once a
-  cluster's last CPU is off, and MediaTek uses no hardware cluster auto power
-  down on this SoC, so without that SiP call (e.g. with another OS) clusters
-  stay powered while all their CPUs are off.
+  controller (SPMC). A CPU being turned off is removed from coherency, with
+  its cluster and its L2 cleaned when it is the last CPU of the cluster, and
+  waits in WFI. Neither a CPU nor a cluster can remove its own power on this
+  SoC: the SPMC waits forever for a Q-channel handshake from a CPU that
+  powers itself down, and the bus between a cluster and the infra must be
+  blocked before the cluster power goes, which also cuts its CPUs off from
+  the SPM. As in MediaTek's firmware, another CPU removes the power once the
+  CPU is in STANDBYWFI (``CPU_IDLE_STA``), with the SPMC told not to wait:
+  BL31 does it when the OS asks for the ``AFFINITY_INFO`` of the CPU, as
+  Linux does from a surviving CPU after each ``CPU_OFF``, through the
+  ``pwr_domain_off_complete`` PSCI hook, and powers the cluster down too once
+  none of its CPUs is powered. ``CPU_ON`` powers down a CPU still waiting in
+  WFI before it powers it up, and system suspend all of them.
+- The MediaTek CPU hotplug SiP calls of the vendor Linux CPU hotplug driver
+  (``mtk_cpuhp``): ``POWER_DOWN_CORE`` (0xc2000212, linear CPU index in
+  ``x1``) powers down a CPU that was turned off, as ``AFFINITY_INFO`` does,
+  and ``POWER_DOWN_CLUSTER`` (0xc2000210, cluster number in ``x1``) powers
+  down a cluster all CPUs of which are powered down. BL31 refuses the latter
+  for the caller's own cluster. ``CPU_ON`` powers the cluster up again.
 - PSCI ``CPU_SUSPEND`` to CPU standby (WFI), with a StateID of 0 or 1
   (``arm,psci-suspend-param = <0x1>``, as in MediaTek's device trees), and to
   system suspend (0x01010005, see above).
@@ -308,6 +311,11 @@ Trusty image, BL31 boots without a BL32.
   tree as ``no-map`` reserved memory.
 - Trusty does not use the FF-A boot protocol: it is entered with the size of
   its memory in x0 (``plat_spmc_set_boot_info``).
+- Trusty subscribes to the CPU_OFF, CPU_SUSPEND and CPU_SUSPEND_RESUME power
+  management messages, so that it saves the per-CPU state of its timer and
+  interrupt controller before a CPU powers down. When the CPU comes back, the
+  SPMC resumes Trusty's execution context with a warm boot request: Trusty's
+  secondary entry point only boots a CPU once.
 - The secure physical timer (PPI 29) and Trusty's IPIs (SGIs 14 and 15) are
   Group 1 Secure while Trusty runs. Linux uses SGIs 0 - 7. The EL3 SPMC has
   no FF-A notifications, so after Trusty takes a secure interrupt while Linux

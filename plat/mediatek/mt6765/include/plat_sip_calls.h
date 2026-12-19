@@ -16,8 +16,8 @@
  * CPU once a CPU, then possibly its whole cluster, is offline:
  * - POWER_DOWN_CLUSTER (x1: cluster) powers down a cluster all CPUs of which
  *   are powered down;
- * - POWER_DOWN_CORE (x1: linear CPU index) waits for a CPU that was turned
- *   off to be powered down.
+ * - POWER_DOWN_CORE (x1: linear CPU index) powers down a CPU that was turned
+ *   off.
  * Both return MTK_SIP_E_SUCCESS, or MTK_SIP_E_INVALID_PARAM if refused or
  * timed out.
  */

@@ -47,6 +47,15 @@ static const uint32_t trusty_uuids[] = {
 #define SP_EL_S_EL1		U(2)
 #define SP_EXEC_STATE_AARCH64	U(0)
 
+/*
+ * Power management messages: Trusty saves the per-CPU state of its timer and
+ * interrupt controller when a CPU powers down, and restores it on the warm
+ * boot request that resumes it there.
+ */
+#define SP_PM_MSG_CPU_OFF		U(1 << 0)
+#define SP_PM_MSG_CPU_SUSPEND		U(1 << 1)
+#define SP_PM_MSG_CPU_SUSPEND_RESUME	U(1 << 2)
+
 static entry_point_info_t bl32_ep_info;
 static bool bl32_present;
 static bool carveout_secure;
@@ -228,6 +237,12 @@ static int create_sp_manifest(void)
 	if (ret == 0) {
 		ret = fdt_setprop_u32(fdt, 0, "execution-ctx-count",
 				      PLATFORM_CORE_COUNT);
+	}
+	if (ret == 0) {
+		ret = fdt_setprop_u32(fdt, 0, "power-management-messages",
+				      SP_PM_MSG_CPU_OFF |
+				      SP_PM_MSG_CPU_SUSPEND |
+				      SP_PM_MSG_CPU_SUSPEND_RESUME);
 	}
 	if (ret == 0) {
 		ret = fdt_pack(fdt);

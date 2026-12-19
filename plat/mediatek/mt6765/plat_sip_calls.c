@@ -220,7 +220,7 @@ uintptr_t mediatek_plat_sip_handler(uint32_t smc_fid,
 					      MTK_SIP_E_INVALID_PARAM);
 	case MTK_SIP_POWER_DOWN_CORE_AARCH32:
 	case MTK_SIP_POWER_DOWN_CORE_AARCH64:
-		ret = plat_mtk_cpu_wait_pwr_off((unsigned int)x1);
+		ret = plat_mtk_cpu_pwr_off((unsigned int)x1);
 		SMC_RET1(handle, (ret == 0) ? MTK_SIP_E_SUCCESS :
 					      MTK_SIP_E_INVALID_PARAM);
 	case MTK_SIP_KERNEL_SPM_SUSPEND_ARGS_AARCH32:

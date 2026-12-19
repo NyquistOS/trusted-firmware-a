@@ -102,8 +102,19 @@ void spmc_init(void)
 		}
 
 		/*
-		 * Cluster power down is not implemented: keep the SPMC from
-		 * switching a cluster off on its own when its last CPU stops.
+		 * A CPU is powered down by another one once it is in WFI,
+		 * as by MediaTek's firmware: the SPMC would otherwise wait
+		 * for a Q-channel handshake that the CPUs never complete.
+		 */
+		for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
+			mmio_setbits_32(cpu_spmc_ctl(cluster, cpu),
+					SPMC_SW_NO_WAIT_Q);
+		}
+
+		/*
+		 * Clusters are powered down by another CPU too: keep the SPMC
+		 * from switching a cluster off on its own when its last CPU
+		 * stops.
 		 */
 		mmio_setbits_32(spmc_regs[cluster].cluster_spmc,
 				SPMC_SW_COQ_DIS | SPMC_SW_NO_WAIT_Q);
@@ -187,37 +198,50 @@ void spm_poweron_cpu(unsigned int cluster, unsigned int cpu)
 	}
 }
 
-/*
- * Request the power down of a CPU. With auto off enabled the SPMC waits for
- * the CPU to reach STANDBYWFI before it removes the power.
- */
-void spm_set_cpu_power_off(unsigned int cluster, unsigned int cpu)
+bool spm_get_cpu_standbywfi(unsigned int cluster, unsigned int cpu)
 {
-	mmio_clrbits_32(cpu_pwr_con(cluster, cpu), PWRCTRL_PWR_ON);
+	assert(cluster < PLATFORM_CLUSTER_COUNT);
+	assert(cpu < PLATFORM_MAX_CPUS_PER_CLUSTER);
+
+	return (mmio_read_32(SPM_CPU_IDLE_STA) &
+		BIT_32(CPU_IDLE_STA_STANDBYWFI_SHIFT +
+		       (cluster * PLATFORM_MAX_CPUS_PER_CLUSTER) + cpu)) != 0U;
 }
 
-bool spm_wait_cpu_power_off(unsigned int cluster, unsigned int cpu,
-			    unsigned int timeout_us)
+/*
+ * Power down a CPU from another CPU, once it waits in WFI with its caches
+ * and coherency off. The SPMC does not wait for the CPU (SPMC_SW_NO_WAIT_Q,
+ * see spmc_init()): it removes the power as soon as PWR_ON is cleared.
+ * Returns false, with the CPU left powered, if the CPU does not reach WFI or
+ * the power does not go within the timeout.
+ */
+bool spm_poweroff_cpu(unsigned int cluster, unsigned int cpu,
+		      unsigned int timeout_us)
 {
-	while (spm_get_cpu_powerstate(cluster, cpu)) {
-		if (timeout_us == 0U) {
+	uintptr_t pwr_con = cpu_pwr_con(cluster, cpu);
+	uint64_t timeout;
+
+	timeout = timeout_init_us(timeout_us);
+	while (!spm_get_cpu_standbywfi(cluster, cpu)) {
+		if (timeout_elapsed(timeout)) {
 			return false;
 		}
-		udelay(1U);
-		timeout_us--;
 	}
 
+	mmio_clrbits_32(pwr_con, PWRCTRL_PWR_ON_2ND);
+	mmio_clrbits_32(pwr_con, PWRCTRL_PWR_ON);
+
+	timeout = timeout_init_us(timeout_us);
+	while (spm_get_cpu_powerstate(cluster, cpu)) {
+		if (timeout_elapsed(timeout)) {
+			mmio_setbits_32(pwr_con, PWRCTRL_PWR_ON);
+			return false;
+		}
+	}
+
+	mmio_clrbits_32(pwr_con, PWRCTRL_PWR_RST_B);
+
 	return true;
-}
-
-void spm_enable_cpu_auto_off(unsigned int cluster, unsigned int cpu)
-{
-	mmio_clrbits_32(cpu_spmc_ctl(cluster, cpu), SPMC_SW_NO_WAIT_Q);
-}
-
-void spm_disable_cpu_auto_off(unsigned int cluster, unsigned int cpu)
-{
-	mmio_setbits_32(cpu_spmc_ctl(cluster, cpu), SPMC_SW_NO_WAIT_Q);
 }
 
 void mcucfg_init_archstate(unsigned int cluster, unsigned int cpu, bool arm64)

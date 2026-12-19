@@ -36,7 +36,7 @@
  */
 #define MTK_PSTATE_ID_SUSPEND	U(5)
 
-/* Time a CPU that was just turned off may take to reach WFI */
+/* Time a CPU that was just turned off may take to reach WFI, or lose power */
 #define CPU_PWR_OFF_TIMEOUT_US	U(10000)
 
 /* Time the bus protection and the cluster power down may each take */
@@ -77,14 +77,19 @@ static int plat_mtk_pwr_domain_on(u_register_t mpidr)
 		spm_poweron_cluster(cluster);
 	}
 
-	/* A CPU that has just been turned off may still be on its way down */
-	if (spm_wait_cpu_power_off(cluster, cpu, CPU_PWR_OFF_TIMEOUT_US)) {
+	/*
+	 * A CPU that was turned off is still powered, in WFI, unless the OS
+	 * asked for its AFFINITY_INFO since: power it down first, so that it
+	 * starts again from its reset.
+	 */
+	if (spm_get_cpu_powerstate(cluster, cpu) &&
+	    !spm_poweroff_cpu(cluster, cpu, CPU_PWR_OFF_TIMEOUT_US)) {
+		ERROR("CPU 0x%lx did not power down\n", mpidr);
+		ret = PSCI_E_INTERN_FAIL;
+	} else {
 		mcucfg_init_archstate(cluster, cpu, true);
 		mcucfg_set_bootaddr(cluster, cpu, secure_entrypoint);
 		spm_poweron_cpu(cluster, cpu);
-	} else {
-		ERROR("CPU 0x%lx did not power down\n", mpidr);
-		ret = PSCI_E_INTERN_FAIL;
 	}
 
 	spin_unlock(&cluster_pwr_lock);
@@ -100,47 +105,85 @@ static void plat_mtk_pwr_domain_on_finish(const psci_power_state_t *state)
 		plat_mtk_enable_scu(mpidr);
 		plat_mtk_cci_enable();
 	}
-
-	spm_disable_cpu_auto_off(MPIDR_AFFLVL1_VAL(mpidr),
-				 MPIDR_AFFLVL0_VAL(mpidr));
 }
 
 /*
- * The CPU is removed from coherency here and powered down by the SPMC once it
- * reaches STANDBYWFI. When it is the last CPU of its cluster, the cluster
- * leaves the coherency domain with its L2 cleaned by the PSCI library, but
- * stays powered: see plat_mtk_cluster_pwr_off().
+ * The CPU is removed from coherency here, and its cluster with it when it is
+ * the last CPU of the cluster, its L2 cleaned by the PSCI library. The CPU
+ * then waits in WFI for another CPU to remove its power: neither a CPU nor a
+ * cluster can do it itself on this SoC, see plat_mtk_pwr_domain_off_complete().
  */
 static void plat_mtk_pwr_domain_off(const psci_power_state_t *state)
 {
 	u_register_t mpidr = read_mpidr();
-	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
-	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
 
 	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
 		plat_mtk_cci_disable();
 		plat_mtk_disable_scu(mpidr);
 	}
-
-	spm_enable_cpu_auto_off(cluster, cpu);
-	spm_set_cpu_power_off(cluster, cpu);
 }
 
 /*
- * Power down a cluster after its last CPU was turned off.
+ * Power down a cluster of another CPU than this one, if none of its CPUs is
+ * powered. Called with the cluster lock held.
+ */
+static int plat_mtk_cluster_pwr_off_locked(unsigned int cluster)
+{
+	unsigned int cpu;
+
+	for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
+		if (spm_get_cpu_powerstate(cluster, cpu)) {
+			return -1;
+		}
+	}
+
+	if (spm_get_cluster_powerstate(cluster) &&
+	    !spm_poweroff_cluster(cluster, CLUSTER_PWR_OFF_TIMEOUT_US)) {
+		ERROR("Cluster %u did not power down\n", cluster);
+		return -1;
+	}
+
+	return 0;
+}
+
+/*
+ * Power down a CPU that is off, from another CPU, then its cluster if this
+ * was its last CPU powered.
  *
- * A cluster cannot remove its own power: the bus between the cluster and the
- * infra has to be blocked first, which also cuts the path from its CPUs to
- * the SPM. MediaTek's firmware does it on request of another CPU, through a
- * SiP call that its Linux CPU hotplug driver makes once a cluster has no CPU
- * left online. The request is only honoured for another cluster all CPUs of
- * which are powered down; a concurrent CPU_ON waits for it to complete and
- * powers the cluster up again.
+ * A CPU cannot remove its own power on this SoC: the SPMC would wait for a
+ * handshake that the CPUs never complete, and MediaTek's firmware has another
+ * CPU power down a CPU in WFI instead, on request of its Linux CPU hotplug
+ * driver. Neither can a cluster: the bus between the cluster and the infra
+ * has to be blocked first, which also cuts the path from its CPUs to the SPM.
+ * PSCI calls this from the AFFINITY_INFO that the OS makes to learn that a
+ * CPU it turned off has gone. A concurrent CPU_ON of another CPU of the
+ * cluster waits for the cluster power down to complete, then powers the
+ * cluster up again.
+ */
+static void plat_mtk_pwr_domain_off_complete(u_register_t mpidr)
+{
+	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
+	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
+
+	spin_lock(&cluster_pwr_lock);
+
+	if (spm_get_cpu_powerstate(cluster, cpu) &&
+	    !spm_poweroff_cpu(cluster, cpu, CPU_PWR_OFF_TIMEOUT_US)) {
+		ERROR("CPU 0x%lx did not power down\n", mpidr);
+	} else if (cluster != MPIDR_AFFLVL1_VAL(read_mpidr())) {
+		(void)plat_mtk_cluster_pwr_off_locked(cluster);
+	}
+
+	spin_unlock(&cluster_pwr_lock);
+}
+
+/*
+ * Power down a cluster of another CPU than this one, all CPUs of which are
+ * powered down, on request of the vendor Linux CPU hotplug driver.
  */
 int plat_mtk_cluster_pwr_off(unsigned int cluster)
 {
-	unsigned int cpu;
-	int ret = 0;
+	int ret;
 
 	if ((cluster >= PLATFORM_CLUSTER_COUNT) ||
 	    (cluster == MPIDR_AFFLVL1_VAL(read_mpidr()))) {
@@ -148,61 +191,57 @@ int plat_mtk_cluster_pwr_off(unsigned int cluster)
 	}
 
 	spin_lock(&cluster_pwr_lock);
-
-	for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
-		if (spm_get_cpu_powerstate(cluster, cpu)) {
-			ret = -1;
-			break;
-		}
-	}
-
-	if ((ret == 0) && spm_get_cluster_powerstate(cluster) &&
-	    !spm_poweroff_cluster(cluster, CLUSTER_PWR_OFF_TIMEOUT_US)) {
-		ERROR("Cluster %u did not power down\n", cluster);
-		ret = -1;
-	}
-
+	ret = plat_mtk_cluster_pwr_off_locked(cluster);
 	spin_unlock(&cluster_pwr_lock);
 
 	return ret;
 }
 
-/* Wait for a CPU that was turned off to be powered down */
-int plat_mtk_cpu_wait_pwr_off(unsigned int cpu_idx)
+/*
+ * Power down a CPU that was turned off, on request of the vendor Linux CPU
+ * hotplug driver: as from AFFINITY_INFO, which this goes through.
+ */
+int plat_mtk_cpu_pwr_off(unsigned int cpu_idx)
 {
+	unsigned int cluster = cpu_idx / PLATFORM_MAX_CPUS_PER_CLUSTER;
+	unsigned int cpu = cpu_idx % PLATFORM_MAX_CPUS_PER_CLUSTER;
+	u_register_t mpidr;
+
 	if (cpu_idx >= PLATFORM_CORE_COUNT) {
 		return -1;
 	}
 
-	return spm_wait_cpu_power_off(cpu_idx / PLATFORM_MAX_CPUS_PER_CLUSTER,
-				      cpu_idx % PLATFORM_MAX_CPUS_PER_CLUSTER,
-				      CPU_PWR_OFF_TIMEOUT_US) ? 0 : -1;
+	mpidr = ((u_register_t)cluster << MPIDR_AFF1_SHIFT) |
+		((u_register_t)cpu << MPIDR_AFF0_SHIFT);
+	if ((psci_affinity_info(mpidr, MPIDR_AFFLVL0) != (int)AFF_STATE_OFF) ||
+	    spm_get_cpu_powerstate(cluster, cpu)) {
+		return -1;
+	}
+
+	return 0;
 }
 
 /*
- * Power down the clusters, other than this CPU's, that still have power but
- * no CPU on: the SPM firmware expects them off. Called from the last CPU on,
+ * Power down the other CPUs, all off, that still have power, then the other
+ * clusters: the SPM firmware expects them off. Called from the last CPU on,
  * with its data cache off, so without the cluster lock.
  */
-static void plat_mtk_suspend_other_clusters(unsigned int own_cluster)
+static void plat_mtk_suspend_other_cpus(unsigned int own_cluster,
+					unsigned int own_cpu)
 {
 	unsigned int cluster, cpu;
 
 	for (cluster = 0U; cluster < PLATFORM_CLUSTER_COUNT; cluster++) {
-		if ((cluster == own_cluster) ||
-		    !spm_get_cluster_powerstate(cluster)) {
-			continue;
-		}
-
 		for (cpu = 0U; cpu < PLATFORM_MAX_CPUS_PER_CLUSTER; cpu++) {
-			if (spm_get_cpu_powerstate(cluster, cpu)) {
-				break;
+			if (((cluster != own_cluster) || (cpu != own_cpu)) &&
+			    spm_get_cpu_powerstate(cluster, cpu)) {
+				(void)spm_poweroff_cpu(cluster, cpu,
+						       CPU_PWR_OFF_TIMEOUT_US);
 			}
 		}
 
-		if (cpu == PLATFORM_MAX_CPUS_PER_CLUSTER) {
-			(void)spm_poweroff_cluster(cluster,
-						   CLUSTER_PWR_OFF_TIMEOUT_US);
+		if (cluster != own_cluster) {
+			(void)plat_mtk_cluster_pwr_off_locked(cluster);
 		}
 	}
 }
@@ -224,15 +263,12 @@ static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
 	mcucfg_init_archstate(cluster, cpu, true);
 	mcucfg_set_bootaddr(cluster, cpu, secure_entrypoint);
 
-	/* The SPM firmware, not the SPMC, powers the CPU down */
-	spm_disable_cpu_auto_off(cluster, cpu);
-
 	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
 		plat_mtk_cci_disable();
 		plat_mtk_disable_scu(mpidr);
 	}
 
-	plat_mtk_suspend_other_clusters(cluster);
+	plat_mtk_suspend_other_cpus(cluster, cpu);
 
 	/* The GIC loses its state with MCUSYS */
 	gic_save();
@@ -241,9 +277,9 @@ static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
 }
 
 /*
- * Wait in WFI for the CPU to lose power: from the SPMC after CPU_OFF, from
- * the SPM firmware in suspend, which never lets the CPU leave WFI without a
- * reset.
+ * Wait in WFI for the CPU to lose power: from another CPU after CPU_OFF,
+ * which may remove it at any point of this loop, from the SPM firmware in
+ * suspend, which never lets the CPU leave WFI without a reset.
  */
 static void __dead2 plat_mtk_pwr_domain_pwr_down(
 	const psci_power_state_t *state)
@@ -357,6 +393,7 @@ static const plat_psci_ops_t plat_mtk_psci_ops = {
 	.pwr_domain_on			= plat_mtk_pwr_domain_on,
 	.pwr_domain_on_finish		= plat_mtk_pwr_domain_on_finish,
 	.pwr_domain_off			= plat_mtk_pwr_domain_off,
+	.pwr_domain_off_complete	= plat_mtk_pwr_domain_off_complete,
 	.pwr_domain_suspend		= plat_mtk_pwr_domain_suspend,
 	.pwr_domain_pwr_down		= plat_mtk_pwr_domain_pwr_down,
 	.pwr_domain_suspend_finish	= plat_mtk_pwr_domain_suspend_finish,
