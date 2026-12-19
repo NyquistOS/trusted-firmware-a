@@ -442,6 +442,12 @@ When using the SPMD as a Secure Payload Dispatcher:
 - In the current implementation CPU_ON (svc_on_finish), CPU_OFF
   (svc_off), CPU_SUSPEND (svc_suspend) and CPU_SUSPEND_RESUME (svc_suspend_finish)
   hooks are registered.
+- An S-EL1 SP that subscribes to CPU_OFF (``power-management-messages``) gets
+  a PSCI framework message when its execution context is about to be powered
+  down. On the next CPU_ON of that CPU the SPMC resumes the execution context
+  with a warm boot request (``FFA_WB_TYPE_NOTS2RAM``), as after a power down
+  suspend, instead of entering the secondary entry point again. Without the
+  subscription, every CPU_ON enters the secondary entry point.
 
 Secure partitions scheduling
 ============================

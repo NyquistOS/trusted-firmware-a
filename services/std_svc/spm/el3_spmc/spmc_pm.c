@@ -35,8 +35,12 @@ static void spmc_build_pm_message(gp_regs_t *gpregs,
 	write_ctx_reg(gpregs, CTX_GPREG_X3, message);
 }
 
+static int32_t spmc_send_pm_msg(uint8_t pm_msg_type,
+				unsigned long long psci_event);
+
 /*******************************************************************************
- * This CPU has been turned on. Enter the SP to initialise S-EL0 or S-EL1.
+ * This CPU has been turned on. Enter the SP to initialise S-EL0 or S-EL1, or
+ * resume the execution context of an S-EL1 SP that was told of the CPU_OFF.
  ******************************************************************************/
 static void spmc_cpu_on_finish_handler(u_register_t unused)
 {
@@ -59,6 +63,28 @@ static void spmc_cpu_on_finish_handler(u_register_t unused)
 	if (sp->runtime_el == S_EL0) {
 		/* Assign the context of the SP to this CPU */
 		cm_set_context(&(ec->cpu_ctx), SECURE);
+		return;
+	}
+
+	/*
+	 * An SP that subscribed to CPU_OFF prepared this execution context for
+	 * the power down, which it survives: its state is kept in memory, like
+	 * that of a CPU that suspended to a power down state. Resume it with a
+	 * warm boot request, as after such a suspend, instead of booting it
+	 * again from the secondary entry point: the cold boot path of an SP
+	 * need not cope with running twice on a CPU.
+	 */
+	if (ec->booted &&
+	    ((sp->pwr_mgmt_msgs & FFA_PM_MSG_SUB_CPU_OFF) != 0U)) {
+		int32_t ret = spmc_send_pm_msg(FFA_PM_MSG_WB_REQ,
+					       FFA_WB_TYPE_NOTS2RAM);
+
+		if (ret < 0) {
+			ERROR("%s failed (%d) on CPU%u\n", __func__, ret,
+			      linear_id);
+		}
+
+		VERBOSE("CPU %u on!\n", linear_id);
 		return;
 	}
 
@@ -103,6 +129,8 @@ static void spmc_cpu_on_finish_handler(u_register_t unused)
 	rc = spmc_sp_synchronous_entry(ec);
 	if (rc != 0ULL) {
 		ERROR("%s failed (%lu) on CPU%u\n", __func__, rc, linear_id);
+	} else {
+		ec->booted = true;
 	}
 
 	/* Update the runtime state of the partition. */

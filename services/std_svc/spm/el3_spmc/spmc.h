@@ -143,6 +143,9 @@ struct sp_exec_ctx {
 
 	/* Track direct message function id to validate a direct response. */
 	uint16_t dir_req_funcid;
+
+	/* The SP has initialised this execution context. */
+	bool booted;
 };
 
 struct ffa_uuid {

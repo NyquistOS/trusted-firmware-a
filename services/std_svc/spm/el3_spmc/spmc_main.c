@@ -2591,6 +2591,7 @@ static int32_t sp_init(void)
 	}
 
 	ec->rt_state = RT_STATE_WAITING;
+	ec->booted = true;
 	INFO("Secure Partition initialized.\n");
 
 	return 1;
