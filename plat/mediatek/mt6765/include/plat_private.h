@@ -38,10 +38,13 @@ struct mt6765_bl33_dt_info {
 	uint32_t boot_reason;		/* BOOT_TAG_BOOT_REASON */
 	uint64_t log_base;		/* BL31 log buffer, if size is not 0 */
 	uint64_t log_size;
+	bool has_bl32;			/* reserve the BL32 carveout */
 };
 
 int mt6765_mblock_find(const void *mem_tag, size_t mem_tag_size,
 		       const char *name, uint64_t *base, uint64_t *size);
+bool mt6765_mblock_is_free(const void *mem_tag, size_t mem_tag_size,
+			   uint64_t base, uint64_t size);
 
 int mt6765_bl33_fdt_create(void *fdt, size_t size,
 			   const struct mt6765_bl33_dt_info *info);

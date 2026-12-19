@@ -26,6 +26,7 @@
 #include <mtk_log.h>
 #include <mtspmc.h>
 #include <plat_private.h>
+#include <plat_tee.h>
 #include <platform_def.h>
 #include <rgu.h>
 #include <spm.h>
@@ -132,6 +133,7 @@ static int mtk_parse_preloader_handoff(void)
 	struct mtk_bl_param param;
 	struct mtk_boot_tag_gz_info gz;
 	struct mtk_boot_tag_emi_info emi;
+	struct mtk_tee_handoff tee = { 0 };
 	const void *tag;
 	size_t size;
 	uintptr_t list, bl33;
@@ -175,6 +177,18 @@ static int mtk_parse_preloader_handoff(void)
 	}
 
 	mtk_log_setup(&dt_info);
+
+	/* A broken BL32 costs the TEE, not the boot */
+	(void)mtk_read_boot_tag_u32(list, MTK_BOOT_TAG_PART_NUM,
+				    &tee.part_num);
+	(void)mtk_read_boot_tag_u32(list, MTK_BOOT_TAG_PART_INFO,
+				    &tee.part_info);
+	tee.mem_tag = dt_info.mem_tag;
+	tee.mem_tag_size = dt_info.mem_tag_size;
+	if (mt6765_tee_setup(&tee) != 0) {
+		ERROR("Starting without the BL32\n");
+	}
+	dt_info.has_bl32 = mt6765_tee_carveout_secure();
 
 	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_EMI_INFO, &size);
 	if ((tag != NULL) && (size >= sizeof(emi))) {
@@ -306,5 +320,5 @@ entry_point_info_t *bl31_plat_get_next_image_ep_info(uint32_t type)
 		return &bl33_ep_info;
 	}
 
-	return NULL;
+	return mt6765_tee_ep_info();
 }

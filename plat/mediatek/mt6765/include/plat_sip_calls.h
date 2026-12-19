@@ -9,7 +9,7 @@
 
 #include <lib/utils_def.h>
 
-#define MTK_PLAT_SIP_NUM_CALLS		U(22)
+#define MTK_PLAT_SIP_NUM_CALLS		U(26)
 
 /*
  * CPU hotplug, made by the vendor Linux CPU hotplug driver from a surviving
@@ -112,5 +112,37 @@
 
 #define VCOREFS_CMD_INIT			U(0)
 #define VCOREFS_CMD_START			U(1)
+
+/*
+ * Secure world only: get a per-device key that the preloader derived from the
+ * hardware key, for Trusty's hardware key service. x1 = MT6765_TEE_KEY_*,
+ * x2 = byte offset into the key (a multiple of 8). Returns the key size in x0
+ * and up to 24 key bytes from that offset in x1 - x3 (little endian), or a
+ * negative error in x0.
+ */
+#define MT6765_SIP_TEE_GET_KEY_AARCH64		U(0xc2000600)
+
+/*
+ * The root of trust verified boot established, from BL33 to Trusty's KeyMint
+ * (struct mt6765_boot_info in plat_tee.h). BL33 writes it right before it
+ * starts the OS, then commits it; from then on it cannot change until the
+ * next reset. The normal world cannot read it back.
+ * - BOOT_INFO_SET (normal world, before the commit): x1 = byte offset into
+ *   the record (a multiple of 8), x2 - x4 = up to 24 bytes from there (little
+ *   endian; bytes past the end of the record are ignored). Returns
+ *   MTK_SIP_E_SUCCESS, MTK_SIP_E_INVALID_PARAM for a bad offset, or
+ *   MTK_SIP_E_PERMISSION_DENY once committed.
+ * - BOOT_INFO_COMMIT (normal world): x1 = record size. Returns
+ *   MTK_SIP_E_SUCCESS, MTK_SIP_E_INVALID_PARAM for a wrong size or a record
+ *   that does not hold together (it is kept writable then), or
+ *   MTK_SIP_E_PERMISSION_DENY once committed.
+ * - TEE_GET_BOOT_INFO (secure world only): x1 = byte offset (a multiple of
+ *   8). Returns the record size in x0 and up to 24 bytes from that offset in
+ *   x1 - x3, MTK_SIP_E_NOT_SUPPORTED before the commit, or
+ *   MTK_SIP_E_INVALID_PARAM for a bad offset.
+ */
+#define MT6765_SIP_BOOT_INFO_SET_AARCH64	U(0xc2000601)
+#define MT6765_SIP_BOOT_INFO_COMMIT_AARCH64	U(0xc2000602)
+#define MT6765_SIP_TEE_GET_BOOT_INFO_AARCH64	U(0xc2000603)
 
 #endif /* PLAT_SIP_CALLS_H */

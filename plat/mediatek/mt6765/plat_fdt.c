@@ -188,6 +188,40 @@ int mt6765_mblock_find(const void *mem_tag, size_t mem_tag_size,
 	return -1;
 }
 
+/*
+ * Check that [base, base + size) is DRAM that the preloader did not reserve
+ * for anything.
+ */
+bool mt6765_mblock_is_free(const void *mem_tag, size_t mem_tag_size,
+			   uint64_t base, uint64_t size)
+{
+	struct mtk_mblock_reserved res;
+	int num, i;
+
+	if ((mem_tag_size < sizeof(struct mtk_boot_tag_mem)) ||
+	    !in_dram(mem_tag, base, size)) {
+		return false;
+	}
+
+	num = mblock_reserved_num(mem_tag);
+	if (num < 0) {
+		return false;
+	}
+
+	for (i = 0; i < num; i++) {
+		mblock_reserved_read(mem_tag, (unsigned int)i, &res);
+		if ((res.size != 0U) &&
+		    ranges_overlap(res.start, res.size, base, size)) {
+			ERROR("0x%llx - 0x%llx overlaps reservation %s\n",
+			      (unsigned long long)base,
+			      (unsigned long long)(base + size - 1U), res.name);
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static int add_reserved_memory(void *fdt,
 			       const struct mt6765_bl33_dt_info *info)
 {
@@ -260,8 +294,19 @@ static int add_reserved_memory(void *fdt,
 	}
 
 	/* The preloader always reserves this window, but do not rely on it */
-	return fdt_add_reserved_memory(fdt, "atf-reserved", TZRAM_BASE,
-				       TZRAM_SIZE);
+	if (fdt_add_reserved_memory(fdt, "atf-reserved", TZRAM_BASE,
+				    TZRAM_SIZE) != 0) {
+		return -1;
+	}
+
+	/* Trusty and the SPMC state: secure-only, the EMI MPU blocks it */
+	if (info->has_bl32 &&
+	    (fdt_add_reserved_memory(fdt, "trusty", MTK_BL32_BASE,
+				     MTK_BL32_SIZE) != 0)) {
+		return -1;
+	}
+
+	return 0;
 }
 
 /* Pass on the preloader's boot mode and boot reason, as raw values */

@@ -36,6 +36,12 @@ static const mmap_region_t plat_mmap[] = {
 	/* Device tree handed to BL33 */
 	MAP_REGION_FLAT(MTK_BL33_FDT_BASE, MTK_BL33_FDT_SIZE,
 			MT_MEMORY | MT_RW | MT_NS),
+#if SPMC_AT_EL3
+	/* FF-A memory sharing descriptors, kept by the EL3 SPMC */
+	MAP_REGION_FLAT(PLAT_SPMC_SHMEM_DATASTORE_BASE,
+			PLAT_SPMC_SHMEM_DATASTORE_SIZE,
+			MT_MEMORY | MT_RW | MT_SECURE),
+#endif
 	{ 0 }
 };
 

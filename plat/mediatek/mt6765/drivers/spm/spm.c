@@ -636,7 +636,7 @@ int spm_fw_load(uintptr_t addr, size_t size)
 	/* A non-secure buffer in DRAM, below 4 GiB */
 	if ((size == 0U) || (size > SPM_PAYLOAD_MAX_SIZE) ||
 	    ((addr % 4U) != 0U) || (addr < DRAM_BASE) ||
-	    ((addr + size) > PLAT_PHY_ADDR_SPACE_SIZE) ||
+	    ((addr + size) > (ULL(1) << 32)) ||
 	    (((addr + size) > TZRAM_BASE) &&
 	     (addr < (TZRAM_BASE + TZRAM_SIZE)))) {
 		ret = MTK_SIP_E_INVALID_PARAM;

@@ -263,8 +263,8 @@ Not supported:
     power down, which MediaTek's BL31 does not implement either, or for
     debugging.
   - ``EMIMPU_CONTROL`` (0xc200050b): lets the normal world set and clear EMI
-    MPU regions, which would undo the protection of BL31 and of a future
-    Trusted OS. Failures are only logged by the callers.
+    MPU regions, which would undo the protection of BL31 and of the Trusted
+    OS. Failures are only logged by the callers.
   - ``MMC_CONTROL`` (0xc2000273): eMMC inline encryption keys. The MMC
     driver then does without inline encryption.
   - Debug and logging calls (``TIME_SYNC``, ``ATF_DEBUG``, ``GIC_DUMP``,
@@ -279,32 +279,56 @@ Boot time
 The port is meant to add as little as possible to the boot time: there is no
 console unless ``MT6765_CONSOLE=1`` is given, BL31 does not wait on any
 hardware during cold boot, and release builds use LTO (about 62 KiB of
-``bl31.bin``). GenieZone is still
+``bl31.bin``, 102 KiB with the EL3 SPMC). GenieZone is still
 read from storage by the stock preloader whenever it is enabled in the
 preloader build.
 
 The watchdog is left running by the preloader; BL31 kicks it once right
 before entering BL33.
 
-Optional BL32 (not implemented)
--------------------------------
+Trusty (BL32)
+-------------
 
-The memory map leaves room for a Trusted OS (e.g. Trusty with
-``SPD=trusty``):
+With ``SPD=spmd SPMC_AT_EL3=1 SPMD_SPM_AT_SEL2=0`` BL31 runs Trusty as its
+BL32: an FF-A secure partition (ID 0x8001, S-EL1, AArch64, one execution
+context per CPU) under the EL3 SPMC. Without these options, or without a
+Trusty image, BL31 boots without a BL32.
 
-- The preloader loads a second partition image named ``atf_dram`` from the
-  ``tee`` partition, if present, at the address given in its header. A BL32
-  would be shipped that way, at 0x50000000, the address MediaTek uses for
-  Trusty on this SoC.
-- 0x50000000 - 0x51ffffff (32 MiB) is kept for the BL32 carveout
-  (``MTK_BL32_BASE``/``MTK_BL32_SIZE``). BL31 would have to add it to the BL33
-  device tree as ``no-map`` reserved memory.
-- The carveout would be protected like the BL31 window, with
-  ``emi_mpu_set_protection()`` on EMI MPU region 0, MediaTek's Trusted OS
-  region on this SoC, allowing secure CPU accesses plus whatever secure
-  DMA masters the BL32 needs.
-- Further work: BL32 entry point information, Group 1 Secure interrupts for
-  the BL32 and a device unique key.
+- Trusty is a second part image named ``atf_dram`` in the ``tee`` partition,
+  after BL31's, signed like it. The preloader loads it to the address in its
+  header, 0x50000000, the address MediaTek uses for Trusty on this SoC, and
+  BL31 finds it in the ``PART_INFO`` boot tag.
+- 0x50000000 - 0x51ffffff (32 MiB, ``MTK_BL32_BASE``/``MTK_BL32_SIZE``) is
+  the carveout. Trusty owns the first 31 MiB; the last MiB holds the
+  partition manifest that BL31 builds for it and the SPMC's datastore of
+  FF-A memory sharing descriptors. BL31 checks that the preloader left it
+  free, locks it to secure access in EMI MPU region 0, MediaTek's Trusted OS
+  region on this SoC (also without a BL32, as the normal world can fill the
+  datastore through FF-A), and, when Trusty runs, adds it to the BL33 device
+  tree as ``no-map`` reserved memory.
+- Trusty does not use the FF-A boot protocol: it is entered with the size of
+  its memory in x0 (``plat_spmc_set_boot_info``).
+- The secure physical timer (PPI 29) and Trusty's IPIs (SGIs 14 and 15) are
+  Group 1 Secure while Trusty runs. Linux uses SGIs 0 - 7. The EL3 SPMC has
+  no FF-A notifications, so after Trusty takes a secure interrupt while Linux
+  runs, it raises the non-secure SGI 13 on that CPU and Linux answers with a
+  NOP call; SGI 13 stays non-secure.
+- The normal world's FF-A RX/TX buffers can be anywhere in DRAM, above 4 GiB
+  on the 4 GB units, so BL31's address space covers 8 GiB.
+- Trusty gets the per-device key that the preloader derived from the
+  hardware key with the secure-only SiP call ``TEE_GET_KEY`` (0xc2000600);
+  BL31 wipes it from the preloader's SRAM handoff. It asks BL31 for its
+  console and the GIC bases through Trusty's platform monitor calls.
+- The root of trust for KeyMint (verified boot state, lock state, the digests
+  of the vbmeta key and images, the boot patch level) comes from BL33, which
+  verified the OS: BL33 writes it with ``BOOT_INFO_SET`` (0xc2000601) and
+  commits it with ``BOOT_INFO_COMMIT`` (0xc2000602) before it starts the OS,
+  after which BL31 takes no other until the next reset; Trusty reads it with
+  the secure-only ``TEE_GET_BOOT_INFO`` (0xc2000603). See
+  ``plat/mediatek/mt6765/include/plat_tee.h`` for the record.
+- The Device APC keeps the SEJ (the hardware key engine), the CryptoCell, the
+  TRNG, the EMI MPU and the Device APC itself from the normal world and from
+  the other bus masters, with or without a BL32.
 
 Building
 --------
@@ -314,6 +338,14 @@ With LLVM (clang and lld on ``PATH``):
 .. code:: shell
 
     make CC=clang PLAT=mt6765 bl31
+
+and with Trusty as the BL32 (the ``BL32`` path only keeps the SPMC from
+building its test payload; Trusty is built on its own):
+
+.. code:: shell
+
+    make CC=clang PLAT=mt6765 SPD=spmd SPMC_AT_EL3=1 SPMD_SPM_AT_SEL2=0 \
+        BL32=<Trusty lk.bin> bl31
 
 Use ``LD=ld.lld`` to link with lld directly; release builds then do not use
 LTO. Add ``MT6765_CONSOLE=1`` to get a console on UART0 (0x11002000,

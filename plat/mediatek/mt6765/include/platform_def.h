@@ -88,6 +88,12 @@
  * Both addresses are fixed in the preloader.
  ******************************************************************************/
 #define DRAM_BASE			ULL(0x40000000)
+/*
+ * DRAM is at most 4 GiB (the 4 GB units); the 2 and 3 GB units end lower.
+ * On a 4 GB unit Linux's ZONE_NORMAL lies above 4 GiB.
+ */
+#define DRAM_MAX_SIZE			ULL(0x100000000)
+#define DRAM_END			(DRAM_BASE + DRAM_MAX_SIZE)
 
 #define TZRAM_BASE			U(0x47d80000)
 #define TZRAM_SIZE			U(0x50000)
@@ -111,12 +117,31 @@
 #define MTK_BL33_FDT_SIZE		U(0x10000)
 
 /*
- * Carveout kept for an optional BL32 (Trusty), not used yet. A BL32 would be
- * the "atf_dram" image of the tee partition, which the stock preloader loads
- * at the address in its header. See docs/plat/mt6765.rst.
+ * Secure carveout for the BL32 (Trusty), the "atf_dram" image of the tee
+ * partition, which the stock preloader loads at the address in its header.
+ * Trusty owns the first MTK_BL32_TOS_SIZE bytes. The last MiB holds the EL3
+ * SPMC's own state: the partition manifest that BL31 builds for Trusty and
+ * the datastore of the FF-A memory sharing descriptors. The EMI MPU keeps
+ * the whole carveout from the normal world and from every other master.
  */
 #define MTK_BL32_BASE			U(0x50000000)
 #define MTK_BL32_SIZE			U(0x02000000)
+#define MTK_BL32_TOS_SIZE		U(0x01f00000)
+
+#define MTK_SP_MANIFEST_BASE		(MTK_BL32_BASE + MTK_BL32_TOS_SIZE)
+#define MTK_SP_MANIFEST_SIZE		U(0x1000)
+
+#define PLAT_SPMC_SHMEM_DATASTORE_SIZE	U(0x80000)
+#define PLAT_SPMC_SHMEM_DATASTORE_BASE	(MTK_BL32_BASE + MTK_BL32_SIZE - \
+					 PLAT_SPMC_SHMEM_DATASTORE_SIZE)
+
+/*
+ * Secure SRAM where the preloader leaves its handoff to the TEE: atf_arg_t
+ * at the base and, 0x200 bytes in, sec_mem_arg_t. BL31 takes the device key
+ * from atf_arg_t at cold boot and then wipes it.
+ */
+#define MTK_TEE_ARG_BASE		U(0x00100000)
+#define MTK_TEE_ARG_SIZE		U(0x1000)
 
 /* Default BL33 entry point (where the preloader loads the "lk" partition) */
 #define MTK_BL33_BASE			U(0x48000000)
@@ -124,10 +149,52 @@
 /*******************************************************************************
  * Translation tables
  ******************************************************************************/
-#define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 32)
-#define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 32)
-/* Two spare tables for the SPM firmware payload, mapped while it is read */
+/*
+ * All of DRAM, which reaches past 4 GiB on the 4 GB units: the EL3 SPMC maps
+ * the RX/TX buffers of the normal world wherever Linux allocates them.
+ */
+#define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 33)
+#define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 33)
+/*
+ * Two spare tables for the SPM firmware payload, mapped while it is read, and
+ * with Trusty, room for the SRAM handoff, the partition manifest, the SPMC
+ * datastore and the normal world's RX/TX buffers (a level 2 and up to two
+ * level 3 tables when Linux puts them above 4 GiB, where nothing else is
+ * mapped).
+ */
+#if SPMC_AT_EL3
+#define MAX_XLAT_TABLES			U(17)
+#define MAX_MMAP_REGIONS		U(20)
+#else
 #define MAX_XLAT_TABLES			U(10)
 #define MAX_MMAP_REGIONS		U(16)
+#endif
+
+/*******************************************************************************
+ * EL3 SPMC (Trusty as the only secure partition)
+ ******************************************************************************/
+#define SECURE_PARTITION_COUNT		U(1)
+#define NS_PARTITION_COUNT		U(1)
+#define MAX_EL3_LP_DESCS_COUNT		U(0)
+
+/*
+ * Interrupts Trusty handles: the secure physical timer and its two IPIs,
+ * SGIs 14 and 15 (Trusty's GIC_IPI_BASE). Linux uses SGIs 0 - 7. SGI 13
+ * stays non-secure: it is the doorbell Trusty rings, as a non-secure SGI,
+ * to have Linux call it back (a NOP) after it took a secure interrupt
+ * while Linux ran. Only configured as secure when Trusty runs.
+ */
+#define MT_IRQ_SEC_PHY_TIMER		U(29)
+#define MT_IRQ_TRUSTY_IPI(n)		(U(14) + (n))
+
+#if SPMC_AT_EL3
+#define PLAT_ARM_G1S_IRQ_PROPS(grp)					\
+	INTR_PROP_DESC(MT_IRQ_SEC_PHY_TIMER, GIC_HIGHEST_SEC_PRIORITY,	\
+		       (grp), GIC_INTR_CFG_LEVEL),			\
+	INTR_PROP_DESC(MT_IRQ_TRUSTY_IPI(0), GIC_HIGHEST_SEC_PRIORITY,	\
+		       (grp), GIC_INTR_CFG_EDGE),			\
+	INTR_PROP_DESC(MT_IRQ_TRUSTY_IPI(1), GIC_HIGHEST_SEC_PRIORITY,	\
+		       (grp), GIC_INTR_CFG_EDGE)
+#endif
 
 #endif /* PLATFORM_DEF_H */
