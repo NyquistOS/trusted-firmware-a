@@ -18,19 +18,6 @@
 
 #include "psci_private.h"
 
-/*
- * Helper functions for the CPU level spinlocks
- */
-static inline void psci_spin_lock_cpu(unsigned int idx)
-{
-	spin_lock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
-}
-
-static inline void psci_spin_unlock_cpu(unsigned int idx)
-{
-	spin_unlock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
-}
-
 /*******************************************************************************
  * This function checks whether a cpu which has been requested to be turned on
  * is OFF to begin with.

@@ -285,6 +285,26 @@ int psci_affinity_info(u_register_t target_affinity,
 	/* Calculate the cpu index of the target */
 	target_idx = (unsigned int) plat_core_pos_by_mpidr(target_affinity);
 
+	/*
+	 * Let a platform on which a CPU cannot remove its own power complete
+	 * the power down of a CPU that is off. The CPU lock keeps a CPU_ON of
+	 * the target out in the meantime.
+	 */
+	if ((psci_plat_pm_ops->pwr_domain_off_complete != NULL) &&
+	    (target_idx != plat_my_core_pos())) {
+		aff_info_state_t aff_state;
+
+		psci_spin_lock_cpu(target_idx);
+		aff_state = psci_get_aff_by_idx(target_idx);
+		if (aff_state == AFF_STATE_OFF) {
+			psci_plat_pm_ops->pwr_domain_off_complete(
+				target_affinity);
+		}
+		psci_spin_unlock_cpu(target_idx);
+
+		return (int)aff_state;
+	}
+
 	return (int)psci_get_aff_by_idx(target_idx);
 }
 

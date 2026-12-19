@@ -285,6 +285,19 @@ extern unsigned int psci_plat_core_count;
 extern suspend_mode_t psci_suspend_mode;
 #endif
 
+/*
+ * Helper functions for the CPU level spinlocks
+ */
+static inline void psci_spin_lock_cpu(unsigned int idx)
+{
+	spin_lock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
+}
+
+static inline void psci_spin_unlock_cpu(unsigned int idx)
+{
+	spin_unlock(&(PER_CPU_BY_INDEX(psci_cpu_pd_nodes, idx)->cpu_lock));
+}
+
 /*******************************************************************************
  * SPD's power management hooks registered with PSCI
  ******************************************************************************/

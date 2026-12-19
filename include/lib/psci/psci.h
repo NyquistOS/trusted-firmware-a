@@ -337,6 +337,7 @@ typedef struct plat_psci_ops {
 	int (*pwr_domain_on)(u_register_t mpidr);
 	void (*pwr_domain_off)(const psci_power_state_t *target_state);
 	int (*pwr_domain_off_early)(const psci_power_state_t *target_state);
+	void (*pwr_domain_off_complete)(u_register_t mpidr);
 #if PSCI_OS_INIT_MODE
 	int (*pwr_domain_validate_suspend)(
 				const psci_power_state_t *target_state);

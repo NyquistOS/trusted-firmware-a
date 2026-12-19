@@ -3387,6 +3387,21 @@ power down state where as it could be either power down, retention or run state
 for the higher power domain levels depending on the result of state
 coordination. The generic code expects the handler to succeed.
 
+plat_psci_ops.pwr_domain_off_complete() [optional]
+..................................................
+
+This optional function is for platforms on which a CPU cannot remove its own
+power: one that is turned off waits in ``pwr_domain_pwr_down()`` for another
+CPU to power it down. The PSCI ``AFFINITY_INFO`` API implementation calls it
+on another CPU, with the MPIDR of the target CPU (first argument), whenever it
+finds the target off, which is how an OS learns that a CPU it turned off has
+gone. The handler completes the power down of the target, and may do the same
+for its parent power domains, all CPUs of which are then off. The target may
+already be powered down, or not have reached ``pwr_domain_pwr_down()`` yet.
+
+The generic code holds the lock of the target CPU, which keeps a ``CPU_ON``
+of the target out until the handler returns.
+
 plat_psci_ops.pwr_domain_validate_suspend() [optional]
 ......................................................
 
