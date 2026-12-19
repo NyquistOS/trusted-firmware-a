@@ -112,6 +112,16 @@ required by the platform.
     address and size of the datastore.
     SPMC will also zero out the provided memory region.
 
+- SP entry registers
+
+  - plat_spmc_set_boot_info
+
+    Optional. When the SP manifest has no ``gp-register-num`` property, so
+    that the SP does not use the FF-A boot protocol, the SPMC enters the SP
+    with x0 - x3 cleared. This hook lets the platform set
+    ``ep_info->args`` to what the SP expects instead, for example the size
+    of its memory for Trusty. The default implementation does nothing.
+
 - Platform Defines See - `[5]`_
 
   - SECURE_PARTITION_COUNT

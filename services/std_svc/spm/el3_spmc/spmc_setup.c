@@ -900,6 +900,16 @@ void spmc_el1_sp_setup(struct secure_partition_desc *sp,
 	}
 }
 
+/*
+ * Platform hook to set up the entry registers of an SP that does not use the
+ * FF-A boot protocol. By default the SP is entered with x0 - x3 cleared.
+ */
+#pragma weak plat_spmc_set_boot_info
+void plat_spmc_set_boot_info(entry_point_info_t *ep_info)
+{
+	(void)ep_info;
+}
+
 /* Common initialisation for all SPs. */
 void spmc_sp_common_setup(struct secure_partition_desc *sp,
 			  entry_point_info_t *ep_info,
@@ -968,6 +978,12 @@ void spmc_sp_common_setup(struct secure_partition_desc *sp,
 		 * in ep_args so we can clear them.
 		 */
 		zeromem(&ep_info->args, sizeof(ep_info->args));
+
+		/*
+		 * Let the platform pass the SP what it expects in its entry
+		 * registers instead.
+		 */
+		plat_spmc_set_boot_info(ep_info);
 	}
 }
 
