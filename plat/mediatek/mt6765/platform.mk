@@ -69,9 +69,11 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 
 # Trusty as the BL32: an FF-A secure partition under the EL3 SPMC, built with
 #   SPD=spmd SPMC_AT_EL3=1 SPMD_SPM_AT_SEL2=0 BL32=<Trusty lk.bin>
-# Trusty is built on its own and packed with tools/mk_tee_img.py. BL32 only
-# stops the SPMC from building its Test Secure Payload, which the SPD
-# makefiles decide before they read this one.
+# Trusty is built on its own and goes into the tee partition as a second
+# part image, "atf_dram", signed like BL31's (docs/plat/mt6765.rst);
+# tools/mk_tee_img.py wraps only BL31. BL32 only stops the SPMC from building
+# its Test Secure Payload, which the SPD makefiles decide before they read
+# this one.
 ifeq (${SPMC_AT_EL3},1)
 ifneq (${SPD},spmd)
 $(error SPMC_AT_EL3 on ${PLAT} needs SPD=spmd)
