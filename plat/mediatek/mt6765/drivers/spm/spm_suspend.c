@@ -32,6 +32,7 @@
 #include <spm.h>
 #include <spm_reg.h>
 #include <spm_suspend.h>
+#include <sspm.h>
 
 #define WAKE_SRC_FOR_SUSPEND						\
 	(WAKE_SRC_R12_PCM_TIMER | WAKE_SRC_R12_SSPM_WDT_EVENT_B |	\
@@ -82,6 +83,13 @@ static struct pwr_ctrl spm_suspend_ctrl = {
 /* Resources the OS asks to keep on in suspend (SUSPEND_ARGS) */
 static uint32_t spm_suspend_resource_usage;
 
+/*
+ * Whether the OS sends the SSPM its suspend commands itself. The vendor
+ * kernel does, then calls SUSPEND_ARGS, before every suspend; for any other
+ * OS BL31 sends them.
+ */
+static bool spm_suspend_os_tells_sspm;
+
 /* SYSCLK settle time, in 32 kHz cycles, for the modem power down */
 #define SPM_SYSCLK_SETTLE	U(99)
 
@@ -123,6 +131,7 @@ void spm_suspend_args(uint32_t pcm_flags, uint32_t pcm_flags1,
 	spm_suspend_ctrl.pcm_flags1 = pcm_flags1;
 	spm_suspend_ctrl.timer_val = timer_val;
 	spm_suspend_resource_usage = resource_usage;
+	spm_suspend_os_tells_sspm = true;
 	spm_lock_release();
 }
 
@@ -284,6 +293,11 @@ void spm_suspend(void)
 			  (spm_common_pcm_flags() & dvfs_flags);
 	ctrl->pcm_flags1 |= SPM_FLAG1_DISABLE_MCDSR;
 
+	/* An SSPM that does not answer cannot stop the suspend */
+	if (!spm_suspend_os_tells_sspm) {
+		(void)sspm_spm_command(SSPM_SPM_SUSPEND);
+	}
+
 	spm_set_cpu_status(plat_my_core_pos());
 	mmio_write_32(SPM_CLK_SETTLE, SPM_SYSCLK_SETTLE);
 	spm_set_power_control(ctrl);
@@ -324,6 +338,12 @@ void spm_suspend_finish(void)
 	 */
 	rgu_resume_notify();
 	spm_set_pcm_wdt(false);
+
+	if (spm_suspend_os_tells_sspm) {
+		spm_suspend_os_tells_sspm = false;
+	} else {
+		(void)sspm_spm_command(SSPM_SPM_RESUME);
+	}
 
 	spm_output_wake_reason(&wakesta, "suspend");
 }

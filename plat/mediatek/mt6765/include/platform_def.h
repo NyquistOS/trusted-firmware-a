@@ -26,6 +26,7 @@
 #define TRNG_BASE			(IO_PHYS + U(0x20f000))
 #define EMI_MPU_BASE			(IO_PHYS + U(0x226000))
 #define PLAT_MT_CCI_BASE		(IO_PHYS + U(0x390000))
+#define SSPM_MBOX0_BASE			(IO_PHYS + U(0x450000))
 #define UART0_BASE			(IO_PHYS + U(0x1002000))
 #define EFUSEC_BASE			(IO_PHYS + U(0x1c50000))
 
@@ -37,9 +38,9 @@
 #define PLAT_MT_CCI_CLUSTER0_SL_IFACE_IX	4
 #define PLAT_MT_CCI_CLUSTER1_SL_IFACE_IX	3
 
-/* Device regions mapped by BL31 */
+/* Device regions mapped by BL31: the first one ends past the SSPM mailboxes */
 #define MTK_DEV_RNG0_BASE		IO_PHYS
-#define MTK_DEV_RNG0_SIZE		U(0x400000)
+#define MTK_DEV_RNG0_SIZE		U(0x600000)
 #define MTK_DEV_RNG1_BASE		(IO_PHYS + U(0x1000000))
 #define MTK_DEV_RNG1_SIZE		U(0x4000000)
 #define MTK_DEV_RNG2_BASE		MT_GIC_BASE
