@@ -31,6 +31,10 @@
 #include <rgu.h>
 #include <spm.h>
 
+/* Debug subsystem clock gate: MODULE_SW_CG_1, write 1 to gate */
+#define INFRA_MODULE_SW_CG_1_SET	(INFRACFG_AO_BASE + U(0x88))
+#define INFRA_CG_DEBUGSYS		BIT_32(24)
+
 static entry_point_info_t bl33_ep_info;
 
 /* Physical address of the preloader's struct mtk_bl_param */
@@ -289,6 +293,26 @@ void mt6765_mcusys_init(void)
 	mmio_write_32(MCUCFG_EMI_WFIFO, MCUCFG_EMI_WFIFO_EN);
 }
 
+/*
+ * Gate the clock of the debug subsystem, which carries the external debug
+ * interface of the CPUs, and keep the gate out of the normal world's reach.
+ *
+ * The preloader leaves the clock running. A debug master outside the CPUs then
+ * attaches to CPU0 whenever its cluster powers up again after a system suspend:
+ * through CPU0's cross trigger interface it halts the CPU, about a millisecond
+ * later. Nothing resumes the CPU, and the system hangs until the watchdog
+ * resets it. The master does not go through the Device APC, so that cannot keep
+ * it out.
+ *
+ * Self-hosted debug (breakpoints, watchpoints, the PMU) uses system registers
+ * and does not need this clock.
+ */
+static void mt6765_debugsys_disable(void)
+{
+	mmio_write_32(INFRA_MODULE_SW_CG_1_SET, INFRA_CG_DEBUGSYS);
+	mmio_setbits_32(INFRA_AO_SEC_CG_CON1, SEC_CG_CON1_DEBUGSYS);
+}
+
 void bl31_platform_setup(void)
 {
 	mt_timer_init();
@@ -296,6 +320,7 @@ void bl31_platform_setup(void)
 
 	emi_mpu_init();
 	devapc_init();
+	mt6765_debugsys_disable();
 	mt6765_mcusys_init();
 	spmc_init();
 	spm_boot_init();

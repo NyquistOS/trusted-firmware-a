@@ -167,6 +167,12 @@ then reset it: the vendor Linux kernel stops it with ``SPM_ARGS``
 call. A ``PCM_WDT`` request and the suspend itself stop and restart the
 watchdog only once.
 
+BL31 gates the clock of the debug subsystem at boot, for good: with the clock
+running, as the preloader leaves it, a debug master outside the CPUs halts
+CPU0 through its cross trigger interface about a millisecond after a resume,
+and the system hangs until the watchdog resets it. External debug (JTAG) and
+CoreSight trace are therefore not available once BL31 runs.
+
 The SSPM firmware, which the preloader starts, expects the ``SPM_SUSPEND``
 and ``SPM_RESUME`` commands of MediaTek's SPM driver around every suspend:
 it then takes care of the PMIC sleep voltages, which that driver sets itself
