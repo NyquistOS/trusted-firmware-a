@@ -17,6 +17,7 @@
 #include <common/runtime_svc.h>
 #include <common/uuid.h>
 #include <lib/el3_runtime/context_mgmt.h>
+#include <lib/el3_runtime/simd_ctx.h>
 #include <lib/smccc.h>
 #include <lib/utils.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
@@ -2551,6 +2552,10 @@ uint64_t spmc_sp_synchronous_entry(struct sp_exec_ctx *ec)
 
 	/* Restore the context assigned above */
 	cm_el1_sysregs_context_restore(SECURE);
+#if CTX_INCLUDE_FPREGS || CTX_INCLUDE_SVE_REGS
+	simd_ctx_save(NON_SECURE, false);
+	simd_ctx_restore(SECURE);
+#endif
 	cm_set_next_eret_context(SECURE);
 
 	/* Invalidate TLBs at EL1. */
@@ -2562,6 +2567,11 @@ uint64_t spmc_sp_synchronous_entry(struct sp_exec_ctx *ec)
 
 	/* Save secure state */
 	cm_el1_sysregs_context_save(SECURE);
+#if CTX_INCLUDE_FPREGS || CTX_INCLUDE_SVE_REGS
+	/* Also keeps the registers of the SP from the normal world */
+	simd_ctx_save(SECURE, false);
+	simd_ctx_restore(NON_SECURE);
+#endif
 
 	return rc;
 }
