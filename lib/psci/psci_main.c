@@ -87,9 +87,15 @@ int psci_cpu_suspend(unsigned int power_state,
 	}
 
 	/*
-	 * Get the value of the state type bit from the power state parameter.
+	 * Get the value of the state type bit from the power state parameter. A
+	 * platform that cannot power this CPU down at the moment may have turned
+	 * a power down request into a standby one, as PSCI allows.
 	 */
 	is_power_down_state = psci_get_pstate_type(power_state);
+	if (is_local_state_off(
+			state_info.pwr_domain_state[PSCI_CPU_PWR_LVL]) == 0) {
+		is_power_down_state = PSTATE_TYPE_STANDBY;
+	}
 
 	/* Sanity check the requested suspend levels */
 	assert(psci_validate_suspend_req(&state_info, is_power_down_state)
