@@ -32,7 +32,7 @@
 #include <platform_def.h>
 #include <rgu.h>
 #include <spm.h>
-#include <spm_reg.h>
+#include <spm_fw.h>
 #include <spm_vcorefs.h>
 
 /* DVFSRC registers */
@@ -175,7 +175,7 @@ static void dvfsrc_init(void)
 {
 	unsigned int i;
 
-	if (spm_dram_type() == SPM_DRAM_TYPE_LPDDR3) {
+	if (spm_fw_dram_type() == SPM_DRAM_TYPE_LPDDR3) {
 		dvfsrc_write_regs(dvfsrc_thresholds_lpddr3,
 				  ARRAY_SIZE(dvfsrc_thresholds_lpddr3));
 	} else {
@@ -269,10 +269,7 @@ static void vcorefs_set_vcore(uint32_t vmode)
  */
 int spm_vcorefs_init(uint32_t flags, uint32_t vmode, uint32_t *fw_idx)
 {
-	uint32_t pcm_flags = SPM_FLAG_RUN_COMMON_SCENARIO;
-	int ret;
-
-	if (spm_fw_status() == SPM_FW_STATUS_NOT_LOADED) {
+	if (!spm_running()) {
 		return MTK_SIP_E_NOT_SUPPORTED;
 	}
 
@@ -296,17 +293,11 @@ int spm_vcorefs_init(uint32_t flags, uint32_t vmode, uint32_t *fw_idx)
 		flags |= VCOREFS_FLAG_DIS_DVS | VCOREFS_FLAG_DIS_DFS;
 	}
 
-	if ((flags & VCOREFS_FLAG_DIS_DVS) != 0U) {
-		pcm_flags |= SPM_FLAG_DIS_VCORE_DVS;
-	}
-	if ((flags & VCOREFS_FLAG_DIS_DFS) != 0U) {
-		pcm_flags |= SPM_FLAG_DIS_VCORE_DFS;
-	}
 	vcorefs_dvfs_enabled = ((flags & (VCOREFS_FLAG_DIS_DVS |
 					  VCOREFS_FLAG_DIS_DFS)) == 0U);
 
-	ret = spm_set_common_pcm_flags(pcm_flags);
-	if (ret != 0) {
+	if (spm_set_vcore_dvfs((flags & VCOREFS_FLAG_DIS_DVS) == 0U,
+			       (flags & VCOREFS_FLAG_DIS_DFS) == 0U) != 0) {
 		spm_lock_release();
 		return MTK_SIP_E_INVALID_PARAM;
 	}

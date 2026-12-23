@@ -28,6 +28,7 @@ PLAT_INCLUDES	:=	-I${MTK_PLAT}/common/				\
 			-I${MTK_PLAT_SOC}/drivers/devapc/		\
 			-I${MTK_PLAT_SOC}/drivers/emi_mpu/		\
 			-I${MTK_PLAT_SOC}/drivers/log/			\
+			-I${MTK_PLAT_SOC}/drivers/md/			\
 			-I${MTK_PLAT_SOC}/drivers/pmic/			\
 			-I${MTK_PLAT_SOC}/drivers/spm/			\
 			-I${MTK_PLAT_SOC}/drivers/spmc/			\
@@ -56,8 +57,10 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/drivers/devapc/devapc.c		\
 			${MTK_PLAT_SOC}/drivers/emi_mpu/emi_mpu.c	\
 			${MTK_PLAT_SOC}/drivers/log/mtk_log.c		\
+			${MTK_PLAT_SOC}/drivers/md/md.c			\
 			${MTK_PLAT_SOC}/drivers/pmic/pmic.c		\
 			${MTK_PLAT_SOC}/drivers/spm/spm.c		\
+			${MTK_PLAT_SOC}/drivers/spm/spm_fw.c		\
 			${MTK_PLAT_SOC}/drivers/spm/spm_suspend.c	\
 			${MTK_PLAT_SOC}/drivers/spm/spm_vcorefs.c	\
 			${MTK_PLAT_SOC}/drivers/spmc/mtspmc.c		\

@@ -22,12 +22,14 @@
 #include <devapc.h>
 #include <emi_mpu.h>
 #include <mcucfg.h>
+#include <md.h>
 #include <mtk_boot_tag.h>
 #include <mtk_log.h>
 #include <mtspmc.h>
 #include <plat_private.h>
 #include <plat_tee.h>
 #include <platform_def.h>
+#include <pmic.h>
 #include <rgu.h>
 #include <spm.h>
 
@@ -197,7 +199,7 @@ static int mtk_parse_preloader_handoff(void)
 	tag = mtk_find_boot_tag(list, MTK_BOOT_TAG_EMI_INFO, &size);
 	if ((tag != NULL) && (size >= sizeof(emi))) {
 		(void)memcpy(&emi, tag, sizeof(emi));
-		spm_set_dram_info(emi.dram_type, emi.freq_step[0]);
+		spm_fw_select(emi.dram_type, emi.freq_step[0]);
 	} else {
 		WARN("No BOOT_TAG_EMI_INFO: the SPM firmware cannot be used\n");
 	}
@@ -323,7 +325,9 @@ void bl31_platform_setup(void)
 	mt6765_debugsys_disable();
 	mt6765_mcusys_init();
 	spmc_init();
-	spm_boot_init();
+	md_power_off();
+	spm_init();
+	mt6357_vcore_sleep_init();
 }
 
 void bl31_plat_runtime_setup(void)

@@ -16,6 +16,7 @@
  * Register map
  ******************************************************************************/
 #define IO_PHYS				U(0x10000000)
+#define TOPCKGEN_BASE			IO_PHYS
 #define INFRACFG_AO_BASE		(IO_PHYS + U(0x1000))
 #define SPM_BASE			(IO_PHYS + U(0x6000))
 #define RGU_BASE			(IO_PHYS + U(0x7000))
