@@ -22,18 +22,39 @@
 #include <spm.h>
 #include <spm_fw.h>
 #include <spm_suspend.h>
+#include <sspm_idle.h>
 
 #define MTK_LOCAL_STATE_RUN	U(0)
 #define MTK_LOCAL_STATE_RET	U(1)
 #define MTK_LOCAL_STATE_OFF	U(2)
 
-/* CPU_SUSPEND StateID of CPU standby in MediaTek's device trees */
-#define MTK_PSTATE_ID_STANDBY	U(1)
+/* CPU_SUSPEND StateID of all states in MediaTek's device trees */
+#define MTK_PSTATE_ID		U(1)
 
 static uintptr_t secure_entrypoint;
 
-/* Serialises cluster power down against CPU power up */
+/* Serialises the CPUs that turn other CPUs on and off */
 static spinlock_t cluster_pwr_lock;
+
+/* The CPUs that are not off: BIT(plat_core_pos). The first one never is here */
+static uint32_t online_cpus = BIT_32(PLAT_PRIMARY_CPU);
+
+static uint32_t cluster_cpus(unsigned int cluster)
+{
+	return GENMASK_32(PLATFORM_MAX_CPUS_PER_CLUSTER - 1U, 0U) <<
+	       (cluster * PLATFORM_MAX_CPUS_PER_CLUSTER);
+}
+
+static uint32_t cpu_bit(unsigned int cluster, unsigned int cpu)
+{
+	return BIT_32((cluster * PLATFORM_MAX_CPUS_PER_CLUSTER) + cpu);
+}
+
+static void set_online_cpus(uint32_t cpus)
+{
+	online_cpus = cpus;
+	sspm_idle_set_online(cpus);
+}
 
 static void plat_cpu_standby(plat_local_state_t cpu_state)
 {
@@ -55,11 +76,26 @@ static int plat_mtk_pwr_domain_on(u_register_t mpidr)
 	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
 	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
 	int ret = PSCI_E_INTERN_FAIL;
+	bool idle_paused = false;
 
 	/* The OS is running: BL33 can no longer hand over the SPM firmware */
 	spm_fw_close_window();
 
 	spin_lock(&cluster_pwr_lock);
+
+	/*
+	 * If other CPUs of the cluster are online, the SSPM may be switching the
+	 * power of the cluster as they go idle or wake up. It leaves the cluster
+	 * on from when it knows of this CPU, until this CPU goes idle too.
+	 */
+	if ((online_cpus & cluster_cpus(cluster)) != 0U) {
+		if (sspm_idle_pause() != 0) {
+			spin_unlock(&cluster_pwr_lock);
+			return PSCI_E_INTERN_FAIL;
+		}
+		idle_paused = true;
+	}
+	set_online_cpus(online_cpus | cpu_bit(cluster, cpu));
 
 	/*
 	 * A CPU that was turned off is still powered, in WFI, unless the OS
@@ -77,6 +113,13 @@ static int plat_mtk_pwr_domain_on(u_register_t mpidr)
 		ret = PSCI_E_SUCCESS;
 	}
 
+	if (ret != PSCI_E_SUCCESS) {
+		set_online_cpus(online_cpus & ~cpu_bit(cluster, cpu));
+	}
+	if (idle_paused) {
+		sspm_idle_resume();
+	}
+
 	spin_unlock(&cluster_pwr_lock);
 
 	return ret;
@@ -87,6 +130,8 @@ static void plat_mtk_pwr_domain_on_finish(const psci_power_state_t *state)
 	u_register_t mpidr = read_mpidr();
 
 	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
+		/* The last CPU of the cluster may have gone idle, not off */
+		sspm_idle_allow_cluster_off(MPIDR_AFFLVL1_VAL(mpidr), false);
 		plat_mtk_enable_scu(mpidr);
 		plat_mtk_cci_enable();
 	}
@@ -109,8 +154,8 @@ static void plat_mtk_pwr_domain_off(const psci_power_state_t *state)
 }
 
 /*
- * Power down a cluster of another CPU than this one, if none of its CPUs is
- * powered.
+ * Power down a cluster of another CPU than this one, whose CPUs are all turned
+ * off, if none of them is still powered.
  */
 static void plat_mtk_cluster_off_if_unused(unsigned int cluster)
 {
@@ -150,8 +195,13 @@ static void plat_mtk_pwr_domain_off_complete(u_register_t mpidr)
 
 	if (spmc_cpu_powered(cluster, cpu) && !spmc_cpu_off(cluster, cpu)) {
 		ERROR("CPU 0x%lx did not power down\n", mpidr);
-	} else if (cluster != MPIDR_AFFLVL1_VAL(read_mpidr())) {
-		plat_mtk_cluster_off_if_unused(cluster);
+	} else {
+		set_online_cpus(online_cpus & ~cpu_bit(cluster, cpu));
+
+		/* The SSPM has the cluster if some of its CPUs are only idle */
+		if ((online_cpus & cluster_cpus(cluster)) == 0U) {
+			plat_mtk_cluster_off_if_unused(cluster);
+		}
 	}
 
 	spin_unlock(&cluster_pwr_lock);
@@ -181,10 +231,19 @@ static void plat_mtk_suspend_other_cpus(unsigned int own_cluster,
 	}
 }
 
+static bool is_system_suspend(const psci_power_state_t *state)
+{
+	return state->pwr_domain_state[PLAT_MAX_PWR_LVL] ==
+	       MTK_LOCAL_STATE_OFF;
+}
+
 /*
- * SYSTEM_SUSPEND, the only power down state accepted. The SPM firmware powers
- * down this CPU, MCUSYS and the infra once the CPU is in WFI, and resets it
- * into secure_entrypoint on wake-up.
+ * CPU_SUSPEND: the SSPM powers down this CPU once it is in WFI, then its
+ * cluster if this was the last CPU of the cluster running, and resets the CPU
+ * into secure_entrypoint on an interrupt.
+ *
+ * SYSTEM_SUSPEND: the SPM firmware powers down this CPU, MCUSYS and the infra
+ * once the CPU is in WFI, and resets it into secure_entrypoint on wake-up.
  */
 static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
 {
@@ -192,13 +251,21 @@ static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
 	unsigned int cpu = MPIDR_AFFLVL0_VAL(mpidr);
 	unsigned int cluster = MPIDR_AFFLVL1_VAL(mpidr);
 
-	assert(state->pwr_domain_state[PLAT_MAX_PWR_LVL] ==
-	       MTK_LOCAL_STATE_OFF);
-
 	spmc_cpu_set_entry(cluster, cpu, secure_entrypoint);
 
-	plat_mtk_cci_disable();
-	plat_mtk_disable_scu(mpidr);
+	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
+		plat_mtk_cci_disable();
+		plat_mtk_disable_scu(mpidr);
+	}
+
+	if (!is_system_suspend(state)) {
+		if (state->pwr_domain_state[MPIDR_AFFLVL1] ==
+		    MTK_LOCAL_STATE_OFF) {
+			sspm_idle_allow_cluster_off(cluster, true);
+		}
+		sspm_idle_arm_cpu_off(plat_my_core_pos());
+		return;
+	}
 
 	plat_mtk_suspend_other_cpus(cluster, cpu);
 
@@ -210,8 +277,8 @@ static void plat_mtk_pwr_domain_suspend(const psci_power_state_t *state)
 
 /*
  * Wait in WFI for the CPU to lose power: from another CPU after CPU_OFF,
- * which may remove it at any point of this loop, from the SPM firmware in
- * suspend, which never lets the CPU leave WFI without a reset.
+ * which may remove it at any point of this loop, from the SSPM or the SPM
+ * firmware in suspend, which never let the CPU leave WFI without a reset.
  */
 static void __dead2 plat_mtk_pwr_domain_pwr_down(
 	const psci_power_state_t *state)
@@ -224,8 +291,23 @@ static void __dead2 plat_mtk_pwr_domain_pwr_down(
 
 static void plat_mtk_pwr_domain_suspend_finish(const psci_power_state_t *state)
 {
-	plat_mtk_enable_scu(read_mpidr());
-	plat_mtk_cci_enable();
+	u_register_t mpidr = read_mpidr();
+
+	/* The CPU only went down with this timer off, see secure_timer_armed() */
+	write_cntps_ctl_el1(0U);
+
+	if (state->pwr_domain_state[MPIDR_AFFLVL1] == MTK_LOCAL_STATE_OFF) {
+		if (!is_system_suspend(state)) {
+			sspm_idle_allow_cluster_off(MPIDR_AFFLVL1_VAL(mpidr),
+						    false);
+		}
+		plat_mtk_enable_scu(mpidr);
+		plat_mtk_cci_enable();
+	}
+
+	if (!is_system_suspend(state)) {
+		return;
+	}
 
 	mt6765_mcusys_init();
 	spmc_resume();
@@ -259,24 +341,52 @@ static void plat_mtk_get_sys_suspend_power_state(psci_power_state_t *req_state)
 }
 
 /*
- * CPU standby (WFI) is supported, with a StateID of 0 or of 1, the one
- * MediaTek's device trees use for it.
+ * Trusty's timer of this CPU is lost with the power of the CPU, and Trusty
+ * does not expect it to be.
+ */
+static bool secure_timer_armed(void)
+{
+	return (read_cntps_ctl_el1() &
+		(BIT_64(CNTP_CTL_ENABLE_SHIFT) |
+		 BIT_64(CNTP_CTL_IMASK_SHIFT))) ==
+	       BIT_64(CNTP_CTL_ENABLE_SHIFT);
+}
+
+/*
+ * The states of CPU_SUSPEND are CPU standby (WFI), CPU power down, and CPU and
+ * cluster power down. The StateID is 0 or 1, the one MediaTek's device trees
+ * use.
  *
- * The power down states are not. On this SoC, a CPU or cluster powered down in
- * idle is only powered up again on a wake-up interrupt by the SSPM firmware.
+ * A power down request is granted as standby when Trusty waits for its timer
+ * on this CPU, or when the SSPM is not there to power the CPU up again.
  */
 static int plat_mtk_validate_power_state(unsigned int power_state,
 					 psci_power_state_t *req_state)
 {
 	unsigned int id = psci_get_pstate_id(power_state);
+	unsigned int pwrlvl = psci_get_pstate_pwrlvl(power_state);
+	bool power_down =
+		psci_get_pstate_type(power_state) == PSTATE_TYPE_POWERDOWN;
+	unsigned int lvl;
 
-	if ((psci_get_pstate_type(power_state) != PSTATE_TYPE_STANDBY) ||
-	    (psci_get_pstate_pwrlvl(power_state) != MPIDR_AFFLVL0) ||
-	    ((id != 0U) && (id != MTK_PSTATE_ID_STANDBY))) {
+	if (((id != 0U) && (id != MTK_PSTATE_ID)) ||
+	    (pwrlvl > (power_down ? MPIDR_AFFLVL1 : MPIDR_AFFLVL0))) {
 		return PSCI_E_INVALID_PARAMS;
 	}
 
-	req_state->pwr_domain_state[MPIDR_AFFLVL0] = MTK_LOCAL_STATE_RET;
+	for (lvl = MPIDR_AFFLVL0; lvl <= PLAT_MAX_PWR_LVL; lvl++) {
+		req_state->pwr_domain_state[lvl] = MTK_LOCAL_STATE_RUN;
+	}
+
+	if (!power_down || secure_timer_armed() || !sspm_idle_ready()) {
+		req_state->pwr_domain_state[MPIDR_AFFLVL0] =
+			MTK_LOCAL_STATE_RET;
+		return PSCI_E_SUCCESS;
+	}
+
+	for (lvl = MPIDR_AFFLVL0; lvl <= pwrlvl; lvl++) {
+		req_state->pwr_domain_state[lvl] = MTK_LOCAL_STATE_OFF;
+	}
 
 	return PSCI_E_SUCCESS;
 }
@@ -315,6 +425,8 @@ int plat_setup_psci_ops(uintptr_t sec_entrypoint,
 {
 	secure_entrypoint = sec_entrypoint;
 	*psci_ops = &plat_mtk_psci_ops;
+
+	sspm_idle_set_online(online_cpus);
 
 	return 0;
 }

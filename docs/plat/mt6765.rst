@@ -189,6 +189,34 @@ PCM firmware put its SRAM to sleep. Left uninformed, it raises its watchdog
 event during the first suspend and keeps it asserted, so that every later
 suspend wakes up at once.
 
+CPU idle
+~~~~~~~~
+
+The SSPM firmware switches the power of the idle CPUs, as no CPU can remove
+its own power, and none may be awake to restore it. BL31 sets the reset vector
+of the CPU, disables its GIC CPU interface and has the CPU signal its WFI to
+the SSPM, which then removes the power, and restores it when the GIC has an
+interrupt for the CPU. The last CPU of a cluster also takes the cluster out of
+coherency, its L2 clean, and allows the SSPM to power the cluster down.
+
+The two sides talk over mailbox 3 of the SSPM:
+
+- BL31 keeps there the mask of the CPUs that are on, from which the SSPM knows
+  that a cluster has none left running, and the permission to power each
+  cluster down.
+- BL31 pauses the SSPM, and waits for its answer, while it turns on a CPU of a
+  cluster that has other CPUs on: both use the same power controls.
+
+A power down request is granted as standby, as PSCI allows, while the secure
+timer of the CPU runs, which Trusty would lose with the power of the CPU, and
+when the SSPM firmware does not run.
+
+A power down costs energy too. With all CPUs waking up together at a fixed
+rate, the battery current drops below that of WFI when they sleep for longer
+than about 7 ms, and that of a cluster power down below that of its CPUs alone
+from about 15 ms. An interrupt takes about 0.1 ms longer to be served from a CPU
+power down than from WFI, and about 0.4 ms from a cluster power down.
+
 Supported features
 ------------------
 
@@ -209,8 +237,9 @@ Supported features
   ``pwr_domain_off_complete`` PSCI hook, and powers the cluster down too once
   none of its CPUs is powered. ``CPU_ON`` powers down a CPU still waiting in
   WFI before it powers it up, and system suspend all of them.
-- PSCI ``CPU_SUSPEND`` to CPU standby (WFI), with a StateID of 0 or 1
-  (``arm,psci-suspend-param = <0x1>``, as in MediaTek's device trees).
+- PSCI ``CPU_SUSPEND`` to CPU standby (WFI), CPU power down and cluster power
+  down, with a StateID of 0 or 1, the one of MediaTek's device trees
+  (``arm,psci-suspend-param`` 0x1, 0x10001 and 0x1010001). See below.
 - PSCI ``SYSTEM_SUSPEND`` through the SPM firmware, see above.
 - PSCI ``SYSTEM_RESET`` through the watchdog (TOPRGU) software reset and
   ``SYSTEM_OFF`` through the MT6357 power hold bit.
@@ -237,28 +266,9 @@ MCUSYS settings applied at boot, as MediaTek's BL31 does:
 
 Not supported:
 
-- CPU and cluster power down idle states (MediaTek's "MCDI", StateID 1 at
-  power levels 0 and 1). A CPU or cluster powered down in idle is powered
-  up again on a wake-up interrupt by the SSPM firmware, which the preloader
-  loads. BL31's part is known from MediaTek's BL31 (keep the SPMC from
-  powering the CPU down itself, then enable the SSPM's STANDBYWFI interrupt
-  for the CPU in ``SSPM_CFGREG_ACAO_INT_SET``; for a cluster, write 1, then
-  0 on resume, to its ``ATF_ACTION_DONE`` word of SSPM mailbox 3), but the
-  power sequencing itself happens in the SSPM firmware, of which only a
-  binary is available, against requests from the vendor Linux ``mcdi``
-  driver over its own mailbox. That driver is also the only caller of the
-  SoC idle states below, so MCDI cannot be enabled on its own, and a CPU the
-  SSPM fails to wake hangs the system. What would unblock it: the source or
-  a disassembly of the MCDI handler of ``sspm.img``, or traces of the stock
-  firmware on the device, confirming how the SSPM treats a CPU woken before
-  it is powered down and when it expects the cluster acknowledgement.
-  ``CPU_SUSPEND`` requests for these states fail with
-  ``INVALID_PARAMETERS`` without the CPU sleeping, so the OS should not use
-  them: the vendor ``mcdi`` driver retries them from its idle loop instead of
-  falling back to WFI.
 - The SoC idle states (SODI, SODI3, deep idle: StateIDs 2 to 4). They run on
   the SPM firmware like suspend, but the vendor kernel only enters them from
-  the ``mcdi`` driver, above.
+  its ``mcdi`` idle driver.
 - The other MediaTek SiP calls made by the vendor Linux kernel of this
   board. They return ``SMC_UNK``, which every caller tolerates:
 

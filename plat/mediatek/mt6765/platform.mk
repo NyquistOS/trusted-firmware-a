@@ -65,6 +65,7 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/drivers/spm/spm_vcorefs.c	\
 			${MTK_PLAT_SOC}/drivers/spmc/mtspmc.c		\
 			${MTK_PLAT_SOC}/drivers/sspm/sspm.c		\
+			${MTK_PLAT_SOC}/drivers/sspm/sspm_idle.c	\
 			${MTK_PLAT_SOC}/drivers/timer/mt_timer.c	\
 			${MTK_PLAT_SOC}/drivers/wdt/rgu.c		\
 			${MTK_PLAT_SOC}/plat_fdt.c			\
