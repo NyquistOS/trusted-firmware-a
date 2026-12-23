@@ -72,6 +72,9 @@ BL31_SOURCES	+=	common/fdt_fixup.c				\
 			${MTK_PLAT_SOC}/plat_sip_calls.c		\
 			${MTK_PLAT_SOC}/plat_topology.c
 
+# The CPUs have no SVE
+ENABLE_SVE_FOR_NS	:=	0
+
 # Trusty as the BL32: an FF-A secure partition under the EL3 SPMC, built with
 #   SPD=spmd SPMC_AT_EL3=1 SPMD_SPM_AT_SEL2=0 BL32=<Trusty lk.bin>
 # Trusty is built on its own and goes into the tee partition as a second
@@ -83,6 +86,8 @@ ifeq (${SPMC_AT_EL3},1)
 ifneq (${SPD},spmd)
 $(error SPMC_AT_EL3 on ${PLAT} needs SPD=spmd)
 endif
+# Trusty uses the FP and SIMD registers, and so does the normal world
+CTX_INCLUDE_FPREGS	:=	1
 BL31_SOURCES	+=	common/uuid.c					\
 			${MTK_PLAT_SOC}/plat_spmc.c			\
 			${MTK_PLAT_SOC}/plat_tee.c			\

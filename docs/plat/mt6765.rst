@@ -318,6 +318,8 @@ Trusty image, BL31 boots without a BL32.
   interrupt controller before a CPU powers down. When the CPU comes back, the
   SPMC resumes Trusty's execution context with a warm boot request: Trusty's
   secondary entry point only boots a CPU once.
+- Trusty uses the FP and SIMD registers. BL31 keeps a copy of them for each
+  world (``CTX_INCLUDE_FPREGS``), and switches them with the world.
 - The secure physical timer (PPI 29) and Trusty's IPIs (SGIs 14 and 15) are
   Group 1 Secure while Trusty runs. Linux uses SGIs 0 - 7. The EL3 SPMC has
   no FF-A notifications, so after Trusty takes a secure interrupt while Linux
